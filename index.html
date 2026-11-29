@@ -146,7 +146,7 @@ ul li span:last-child{color:var(--dim);white-space:nowrap;font-size:11px}
 </head>
 <body>
 <main>
-<header class="top"><div class="badge"><i></i>rr-1</div><h1>rep recorder</h1><span id="ver">fw 0.13<br>27.11.26 23:25</span></header>
+<header class="top"><div class="badge"><i></i>rr-1</div><h1>rep recorder</h1><span id="ver">fw 0.14<br>29.11.26 08:38</span></header>
 
 <div class="stage" id="camStage" hidden>
   <video id="vid" playsinline muted></video>
@@ -245,6 +245,8 @@ ul li span:last-child{color:var(--dim);white-space:nowrap;font-size:11px}
   </div>
   <div class="card">
     <div class="row"><input id="nm" placeholder="Name, e.g. Push-up" maxlength="40"></div>
+    <div class="lbl"><span>exercise type</span><span id="exWhy"></span></div>
+    <select id="ex" aria-label="Exercise type"></select>
     <div class="row" style="margin-top:10px"><button id="save">Save movement</button><button class="sec n" id="redo">Re-record</button><button class="sec n" id="revCancel">Cancel</button></div>
   </div>
 </section>
@@ -547,12 +549,13 @@ function openEditor(m){
   const es=e.map((_,i)=>avg(e.slice(Math.max(0,i-2),i+3)));
   ed={id:m.id,cal:m.cal||null,frames:m.frames,f,n,w,es,s0:0,s1:n-1,ph:0,playing:true,acc:0,last:0,disp:null};
   $('nm').value=m.name||''; $('smooth').value=m.sm??0.35;
+  ed.exSure=!!m.ex; if(m.ex){$('ex').value=m.ex;$('exWhy').textContent='saved'}
   go('rev'); initThree(); computeDisp();
   if(m.s0!=null){ed.s0=m.s0;ed.s1=m.s1;$('rhint').textContent='Adjust the trim if needed, then save.'}
   else autoFind();
   if(m.hqUsed===false) $('rhint').textContent+=' The accurate model couldn’t run, so this uses the fast live model.';
   else if(m.hqUsed) $('rhint').textContent+=` Analysed with the ${hqName||'accurate'} model.`;
-  ed.ph=ed.s0;
+  ed.ph=ed.s0; refreshEx();
 }
 // display positions: three.js axes, Gaussian-smoothed over time, lowest hand/foot point on the floor
 function computeDisp(){
@@ -711,6 +714,7 @@ function renderRev(now){
     while(ed.ph<ed.s1&&fr[ed.ph+1].t-fr[ed.ph].t<=ed.acc){ed.acc-=fr[ed.ph+1].t-fr[ed.ph].t;ed.ph++}
     if(ed.ph>=ed.s1){ed.ph=ed.s0;ed.acc=0}
   }
+  if(ed.exAt!==ed.s0+','+ed.s1){ed.exAt=ed.s0+','+ed.s1;refreshEx()}
   setPose(ed.disp[ed.ph]); setGhosts(); three.controls.update(); three.r.render(three.scene,three.cam); drawTl();
 }
 function drawTl(){
@@ -745,6 +749,94 @@ $('setE').onclick=()=>{ed.s1=Math.max(ed.ph,ed.s0+5)};
 $('redo').onclick=startRecord;
 $('revCancel').onclick=()=>{ed=null;go('lib')};
 
+// ---------- exercise type: FIT exercise_category + muscle groups (primary 1.0, secondary 0.4) ----------
+// [key, label, FIT exercise_category, primary muscles, secondary muscles]
+const EX=[
+  ['squat','squat',28,'quads glutes','hamstrings abs lowerback'],
+  ['lunge','lunge',17,'quads glutes','hamstrings calves adductors'],
+  ['deadlift','deadlift / hinge',8,'hamstrings glutes lowerback','traps forearms quads'],
+  ['hip_raise','hip thrust / bridge',10,'glutes','hamstrings abs'],
+  ['hip_swing','kettlebell swing',12,'glutes hamstrings','lowerback shoulders abs'],
+  ['calf_raise','calf raise',1,'calves',''],
+  ['leg_curl','leg curl',15,'hamstrings','calves'],
+  ['push_up','push-up',22,'chest triceps','shoulders abs'],
+  ['bench_press','bench press',0,'chest triceps','shoulders'],
+  ['flye','chest fly',9,'chest','shoulders'],
+  ['shoulder_press','shoulder press',24,'shoulders triceps','traps abs'],
+  ['lateral_raise','lateral raise',14,'shoulders','traps'],
+  ['row','row',23,'upperback biceps','shoulders forearms lowerback'],
+  ['pull_up','pull-up',21,'upperback biceps','forearms abs'],
+  ['curl','biceps curl',7,'biceps','forearms'],
+  ['triceps_extension','triceps extension / dip',30,'triceps','shoulders'],
+  ['shrug','shrug',26,'traps','forearms'],
+  ['crunch','crunch',6,'abs','obliques'],
+  ['sit_up','sit-up',27,'abs','hipflexors obliques'],
+  ['leg_raise','leg raise',16,'abs hipflexors','obliques'],
+  ['plank','plank / climber',19,'abs','shoulders glutes obliques'],
+  ['chop','woodchop',4,'obliques','abs shoulders'],
+  ['core','core / twist',5,'abs obliques','lowerback'],
+  ['plyo','jump / plyo',20,'quads glutes calves','hamstrings abs'],
+  ['total_body','total body (burpee, jacks)',29,'quads glutes shoulders','chest abs calves'],
+  ['olympic_lift','olympic lift',18,'glutes hamstrings quads traps','shoulders lowerback'],
+  ['carry','carry',3,'forearms traps','abs glutes'],
+  ['cardio','cardio drill',2,'calves quads','hipflexors abs'],
+  ['warm_up','warm-up / mobility',31,'',''],
+  ['other','other',65534,'',''],
+];
+const EXK={}; EX.forEach(([k,label,fit,pri,sec])=>EXK[k]={k,label,fit,pri:pri.split(' ').filter(Boolean),sec:sec.split(' ').filter(Boolean)});
+const exLabel=k=>EXK[k]?.label||'untagged';
+// muscle weights for a type (for the heatmap)
+const exMuscles=k=>{const e=EXK[k],o={}; if(!e)return o; e.sec.forEach(m=>o[m]=0.4); e.pri.forEach(m=>o[m]=1); return o};
+// name keywords, most specific first
+const EXNAME=[[/leg curl|hamstring curl|nordic/,'leg_curl'],[/calf/,'calf_raise'],[/leg raise|knee raise|toes to bar/,'leg_raise'],
+  [/split squat|bulgarian|lunge|step.?up/,'lunge'],[/thruster|squat|wall sit/,'squat'],[/deadlift|\brdl\b|good morning|hinge/,'deadlift'],
+  [/hip thrust|bridge/,'hip_raise'],[/swing/,'hip_swing'],[/burpee|jumping jack|\bjacks?\b|star jump/,'total_body'],
+  [/clean|snatch|jerk/,'olympic_lift'],[/jump|hop|bound|skater/,'plyo'],[/push.?up|press.?up/,'push_up'],[/bench|chest press/,'bench_press'],
+  [/\bfly|\bflye/,'flye'],[/tricep|skull|\bdips?\b|kickback|pushdown/,'triceps_extension'],[/pull.?up|chin.?up|pulldown/,'pull_up'],
+  [/\brows?\b|rowing/,'row'],[/curl/,'curl'],[/shrug/,'shrug'],[/overhead|shoulder press|military|\bohp\b|\bpress/,'shoulder_press'],
+  [/lateral|front raise|side raise|\braise/,'lateral_raise'],[/crunch/,'crunch'],[/sit.?up|v.?up/,'sit_up'],[/plank|climber/,'plank'],
+  [/chop/,'chop'],[/twist|dead ?bug|bird ?dog|core/,'core'],[/carry|farmer/,'carry'],[/high knee|butt kick|skip|run/,'cardio'],
+  [/stretch|warm|circle|mobility/,'warm_up']];
+function exFromName(n){n=String(n||'').toLowerCase(); for(const [re,k] of EXNAME) if(re.test(n)) return k; return null}
+// dominant joints over the rep. f rows are the 20 features: 0-1 elbows, 2-3 shoulders, 4-5 hips, 6-7 knees,
+// 8-9 wrist height (+ = above shoulders), 10 torso tilt (0 upright, pi/2 lying). travel = hip rise/fall in the image,
+// in torso lengths (null if unknown): the only way to tell a pull-up from a press. Thresholds are first guesses.
+function exFromJoints(f,travel=null){
+  if(!f||f.length<4) return null;
+  const col=k=>f.map(r=>r[k]), rg=k=>{const c=col(k);return Math.max(...c)-Math.min(...c)}, mn=k=>avg(col(k));
+  const elb=Math.max(rg(0),rg(1)), sho=Math.max(rg(2),rg(3)), hip=Math.max(rg(4),rg(5)), knee=Math.max(rg(6),rg(7));
+  const tilt=mn(10), tiltR=rg(10), wr=(mn(8)+mn(9))/2, wrMin=Math.min(...col(8),...col(9)), hipAsym=Math.max(...f.map(r=>Math.abs(r[4]-r[5]))), wrMax=Math.max(...col(8),...col(9));
+  if(tilt>1.0){ // lying or on hands
+    if(tiltR>0.5) return 'sit_up';
+    if(elb>0.6) return 'push_up';
+    if(hip>0.5&&knee>0.5) return 'plank';
+    if(hip>0.4) return 'leg_raise';
+    return 'plank';
+  }
+  if(sho>1.2&&tiltR<0.4&&(hip>0.3||knee>0.5)) return 'total_body';
+  if(knee>0.6&&hip>0.6) return hipAsym>0.6?'lunge':'squat';
+  if(hip>0.6&&knee<0.6) return wrMax>-0.4?'hip_swing':'deadlift';
+  if(sho>0.6&&elb>0.6){ if(wrMin>0.4||(travel!=null&&travel>0.4&&wrMax>0.5)) return 'pull_up'; if(tilt>0.4) return 'row'; if(wr>-0.3) return 'shoulder_press'; return 'row' }
+  if(elb>0.8) return wr>0.3?'triceps_extension':'curl';
+  if(sho>0.6) return 'lateral_raise';
+  if(tiltR>0.4) return 'crunch';
+  return null;
+}
+// hip travel in the image over a clip, in torso lengths
+function hipTravel(fr){
+  if(!fr.length||!fr[0].d) return null;
+  const hy=fr.map(f=>(f.d[KI[23]][1]+f.d[KI[24]][1])/2), tor=mdn(fr.map(f=>Math.hypot((f.d[KI[11]][0]+f.d[KI[12]][0]-f.d[KI[23]][0]-f.d[KI[24]][0])/2,(f.d[KI[11]][1]+f.d[KI[12]][1]-f.d[KI[23]][1]-f.d[KI[24]][1])/2)));
+  return tor>0.01?(Math.max(...hy)-Math.min(...hy))/tor:null;
+}
+function suggestEx(name,f,travel){const n=exFromName(name); if(n) return [n,'from name']; const j=exFromJoints(f,travel); return j?[j,'from joints']:['other','no clear match']}
+$('ex').innerHTML=EX.map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('');
+function refreshEx(){
+  if(!ed||ed.exSure) return;
+  const [k,why]=suggestEx($('nm').value,ed.f.slice(ed.s0,ed.s1+1),hipTravel(ed.frames.slice(ed.s0,ed.s1+1))); $('ex').value=k; $('exWhy').textContent='suggested · '+why;
+}
+$('nm').addEventListener('input',refreshEx);
+$('ex').onchange=()=>{if(ed){ed.exSure=true;$('exWhy').textContent='set by you'}};
+
 function resample(arr){
   const out=[],L=arr.length;
   for(let i=0;i<N;i++){const p=i*(L-1)/(N-1),a=Math.floor(p),b=Math.min(L-1,a+1),f=p-a;out.push(arr[a].map((x,k)=>x+(arr[b][k]-x)*f))}
@@ -767,7 +859,7 @@ $('save').onclick=()=>{
   if(!tp){$('rhint').textContent='The selection is too short. Make it cover one full rep.';return}
   // keep the trimmed rep plus ~1.5 s either side so it can be re-edited
   const a=Math.max(0,ed.s0-45), b=Math.min(ed.n-1,ed.s1+45), t0=ed.frames[a].t;
-  const m={...tp,v:3,cal:ed.cal,id:ed.id||Date.now(),name:$('nm').value.trim()||'Movement '+(mvs.length+1),sm:+$('smooth').value,
+  const m={...tp,v:3,cal:ed.cal,id:ed.id||Date.now(),name:$('nm').value.trim()||'Movement '+(mvs.length+1),ex:EXK[$('ex').value]?$('ex').value:'other',sm:+$('smooth').value,
     frames:ed.frames.slice(a,b+1).map(f=>({t:f.t-t0,p:f.p,h:f.h,d:f.d})),s0:ed.s0-a,s1:ed.s1-a};
   const i=mvs.findIndex(x=>x.id===m.id); i>=0?mvs[i]=m:mvs.push(m);
   if(!save('rr3_mv',mvs)){m.frames=m.frames.slice(m.s0,m.s1+1).map(f=>({t:f.t-m.frames[m.s0].t,p:f.p,h:f.h,d:f.d}));m.s1-=m.s0;m.s0=0;
@@ -837,7 +929,7 @@ $('cntGo').onclick=()=>{
 };
 function stopCount(){
   if(cdTimer){clearInterval(cdTimer);cdTimer=null} $('big').textContent='';
-  if(cs.reps){logs.unshift({n:cs.m.name,r:cs.reps,d:new Date().toISOString()});logs=logs.slice(0,100);save('rr3_log',logs)}
+  if(cs.reps){logs.unshift({n:cs.m.name,r:cs.reps,d:new Date().toISOString(),ex:{[cs.m.ex||'other']:cs.reps}});logs=logs.slice(0,100);save('rr3_log',logs)}
   msg(cs.reps?`Logged ${cs.reps} reps`:'Stopped');
   cs.phase='ready'; cs.reps=0; cs.prog=0; setRing(0); $('cnum').textContent=0; $('cntGo').textContent='Start'; $('cntGo').className='';
 }
@@ -946,7 +1038,8 @@ function finishWorkout(early){
   const total=wo.got.reduce((a,b)=>a+b,0), mins=Math.max(1,Math.round((Date.now()-wo.t0)/60000));
   const per={}; wo.plan.forEach((it,i)=>{if(i<wo.i)per[mvName(it.mv)]=(per[mvName(it.mv)]||0)+wo.got[i]});
   const detail=Object.entries(per).map(([n,r])=>`${r} ${n}`).join(' · ');
-  if(total){logs.unshift({n:wo.w.name,r:total,d:new Date().toISOString(),x:`${detail} · ${mins} min`});logs=logs.slice(0,100);save('rr3_log',logs)}
+  const exr={}; wo.plan.forEach((it,i)=>{if(i<wo.i&&wo.got[i]){const k=mvs.find(m=>m.id===it.mv)?.ex||'other';exr[k]=(exr[k]||0)+wo.got[i]}});
+  if(total){logs.unshift({n:wo.w.name,r:total,d:new Date().toISOString(),x:`${detail} · ${mins} min`,ex:exr});logs=logs.slice(0,100);save('rr3_log',logs)}
   say(early?'Workout ended':'Workout complete. Well done'); msg(early?'Workout ended':'Workout complete');
   $('woCtl').hidden=$('woTip').hidden=true;
   $('woBody').innerHTML=`<div class="sum">${total}</div><p class="hint" style="margin:4px 0 12px">reps in ${mins} min${early?' (ended early)':''}</p><p style="margin:0 0 12px">${esc(detail)}</p><button id="woDone" style="width:100%">Done</button>`;
@@ -976,7 +1069,7 @@ const drawThumbs=()=>requestAnimationFrame(()=>document.querySelectorAll('canvas
 function renderLib(){
   const q=$('mvSearch').value.trim().toLowerCase(), list=mvs.filter(m=>!q||m.name.toLowerCase().includes(q));
   $('mvSearch').hidden=mvs.length<=6; $('mvCount').textContent=mvs.length?mvs.length+(mvs.length===1?' movement':' movements'):'';
-  $('mvList').innerHTML=list.map(m=>`<button class="tile${m.id===selMv?' sel':''}" data-pick="${+m.id}"><canvas data-th="${+m.id}"></canvas>${m.oneSided?'<i>l/r</i>':''}<span>${esc(m.name)}</span><small>${(m.T/1000).toFixed(1)} s</small></button>`).join('')
+  $('mvList').innerHTML=list.map(m=>`<button class="tile${m.id===selMv?' sel':''}" data-pick="${+m.id}"><canvas data-th="${+m.id}"></canvas>${m.oneSided?'<i>l/r</i>':''}<span>${esc(m.name)}</span><small>${m.ex?esc(exLabel(m.ex)):(m.T/1000).toFixed(1)+' s'}</small></button>`).join('')
     +(q?'':'<button class="tile add" id="newMv"><b>+</b>new</button>');
   renderSheet(); drawThumbs();
 }
@@ -999,7 +1092,7 @@ $('woList').onclick=ev=>{
 let selMv=null;
 function renderSheet(){
   const m=mvs.find(x=>x.id===selMv); $('mvSheet').hidden=!m; if(!m) return;
-  $('mvSheet').innerHTML=`<div class="nm">${esc(m.name)}<small>${(m.T/1000).toFixed(1)} s per rep${m.oneSided?' · one-sided, counts both sides':''}</small></div>
+  $('mvSheet').innerHTML=`<div class="nm">${esc(m.name)}<small>${esc(exLabel(m.ex))} · ${(m.T/1000).toFixed(1)} s per rep${m.oneSided?' · one-sided, counts both sides':''}</small></div>
     <div class="acts"><button class="red" data-a="cnt" data-id="${+m.id}">count</button><button class="sec" data-a="edit" data-id="${+m.id}">edit</button><button class="txt" data-a="del" data-id="${+m.id}">delete</button></div>`;
 }
 $('mvSearch').oninput=renderLib;

@@ -4,7 +4,7 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.13, Nov 2026)
+## Status (fw 0.14, Nov 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
@@ -67,6 +67,13 @@ home (library entry, workouts, log) · lib (tile grid, search >6, action sheet) 
 - Progress (LED meter) = furthest template index with score < 1.6 × threshold, EMA-smoothed.
 - Feedback: flash, "+1", beep, vibration, English TTS (forced en-US/en-GB voice).
 
+### Exercise type (fw 0.14)
+- `EX` table: key, label, FIT `exercise_category` number, primary/secondary muscle groups. `exMuscles(k)` gives weights (primary 1.0, secondary 0.4) for the heatmap.
+- Suggestion on the review screen: name keywords first (`EXNAME`, most specific first), else dominant joints over the trimmed rep (`exFromJoints`: ranges of the 20 features, torso tilt, wrist height, hip L/R asymmetry, image hip travel for pull-up vs press). The user confirms or changes it in a select; saved as `m.ex`. Old movements show "untagged" until edited.
+- Logs carry `ex:{type:reps}` for the heatmap.
+- Synthetic tests: 12/12 movements at full range, 9/12 at 60 % range (lunge, swing, jacks get confused). Sit-up vs deadlift can't be told apart from features alone; names usually cover it. Not tested on real recordings.
+- The Strava exercise list was NOT checked (developers.strava.com was unreachable from the build container); the mapping is to FIT categories only.
+
 ### Workouts
 - Data: `{name, steps:[{mv, reps}], rounds, restEx, restSet}`.
 - The runner expands this into a plan, counts each item to its target, shows rest overlays with the next item, offers −1/+1/next/end, and logs totals and per-movement detail.
@@ -88,7 +95,7 @@ home (library entry, workouts, log) · lib (tile grid, search >6, action sheet) 
 - Not yet verified on device: MediaRecorder + rVFC analysis speed on older iPhones; the real fonts.
 
 ## Next in the prototype (in order)
-1. **Exercise-type tag per movement.** Auto-suggest from the name and the dominant joints; the user confirms. Map to FIT `exercise_category` and Strava's supported exercise list (developers.strava.com/docs/uploads).
+1. ~~**Exercise-type tag per movement.**~~ Done in fw 0.14, except the check against Strava's list. Auto-suggest from the name and the dominant joints; the user confirms. Map to FIT `exercise_category` and Strava's supported exercise list (developers.strava.com/docs/uploads).
 2. **Heatmap.** Exercise type → muscle-group weights (primary 1.0, secondary 0.3–0.5) × reps. Front/back body map in the LED-dot style. Session, week and month views, plus "not trained in 7 days".
 3. **FIT export.** An Activity file with sport training / sub_sport strength_training, plus `set` messages (active/rest, repetitions, category, duration, start_time), session, lap and activity. Prefer Garmin's official FIT JavaScript SDK if its encoder suits; verify that before hand-rolling one. Test by uploading manually to strava.com/upload and to COROS Training Hub (t.coros.com, desktop only: .fit/.tcx, Strength supported).
 
