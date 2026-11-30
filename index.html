@@ -161,6 +161,19 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
 ol.tips{margin:0;padding:0;list-style:none;counter-reset:t}
 ol.tips li{counter-increment:t;display:grid;grid-template-columns:28px 1fr;gap:10px;margin:8px 0;font-size:15px}
 ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font:500 12px var(--mono)}
+/* phase 2: far/near, cheer, rest figure, teach steps */
+#runCtl{transition:opacity .25s,transform .25s}
+.stage.full.far #runCtl{opacity:0;transform:translateY(40px);pointer-events:none}
+#farHint{z-index:2;left:0;right:0;bottom:calc(36px + env(safe-area-inset-bottom));text-align:center;font:500 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--sdim);opacity:0;transition:opacity .25s}
+.stage.full.far #farHint{opacity:1}
+#cheer{left:20px;bottom:calc(400px + env(safe-area-inset-bottom));padding:10px 18px;border-radius:999px;background:var(--co);color:#fff;font:800 26px/1.1 var(--sans);opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s}
+#cheer.show{opacity:1;transform:none}
+#restFig{align-self:center;flex:none}
+#rest{justify-content:flex-start;padding-top:max(28px,env(safe-area-inset-top))}
+.steps{display:flex;gap:6px;margin:0 4px 14px}.steps span{flex:1;height:4px;border-radius:2px;background:var(--line)}.steps span.on{background:var(--co)}
+.setup{display:flex;flex-direction:column;gap:14px}
+.setup svg{width:100%;height:auto;border-radius:14px;background:var(--bg)}
+.best{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:var(--co);color:#fff;font:600 12px var(--sans);vertical-align:middle}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -169,7 +182,7 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
 
 <!-- TRAIN -->
 <section data-screen="train" hidden>
-  <div class="head"><h1>Train</h1><span id="ver">fw 0.17<br>30.11.26 20:53</span></div>
+  <div class="head"><h1>Train</h1><span id="ver">fw 0.18<br>30.11.26 20:59</span></div>
   <div class="card week" id="week" aria-label="This week"></div>
   <div id="heroBox"></div>
   <button class="wk" id="wkCard" aria-label="Last 7 days of training, open history"><canvas id="wkHm"></canvas><span style="flex:1"><span class="lbl">Last 7 days</span><span class="st" id="wkSt"></span><p id="wkTxt"></p></span></button>
@@ -226,6 +239,23 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
 <!-- RECORD (teach) -->
 <section data-screen="rec" hidden>
   <div class="head"><h1>Teach</h1><button class="txt n" id="recCancel">Cancel</button></div>
+  <div class="steps" aria-hidden="true"><span class="on"></span><span id="st2"></span><span></span><span></span><span></span></div>
+  <div class="card setup" id="recSetup">
+    <span class="lbl">Step 1 of 5 · Set up</span>
+    <svg viewBox="0 0 320 150" role="img" aria-label="Phone propped up on the floor, you standing 2 to 3 metres away with your whole body in view">
+      <line x1="10" y1="132" x2="310" y2="132" stroke="#A9AEB8" stroke-width="2" stroke-dasharray="1 7" stroke-linecap="round"></line>
+      <rect x="34" y="88" width="24" height="44" rx="4" fill="#0B0B0C"></rect><rect x="38" y="93" width="16" height="32" rx="2" fill="#2B4BFF"></rect>
+      <path d="M58 100 L222 34 M58 112 L222 132" stroke="#2B4BFF" stroke-width="1.5" stroke-dasharray="3 5" fill="none"></path>
+      <circle cx="248" cy="40" r="9" fill="#0B0B0C"></circle><path d="M248 50 V94 M248 94 L236 130 M248 94 L260 130 M226 60 H270" stroke="#0B0B0C" stroke-width="5" stroke-linecap="round" fill="none"></path>
+      <text x="140" y="148" font-family="DM Mono, monospace" font-size="11" fill="#555B66" text-anchor="middle">2–3 m</text>
+    </svg>
+    <ol class="tips">
+      <li>Prop the phone up at about waist height, screen facing you.</li>
+      <li>Step back until your whole body fits, feet included.</li>
+      <li>Use the same spot and angle you'll train in.</li>
+    </ol>
+    <button id="recGo" style="width:100%">Start the camera</button>
+  </div>
 </section>
 
 <!-- RUN: full-screen camera; nothing on the page itself -->
@@ -239,13 +269,16 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
   <div class="ov" id="cntBox" hidden><canvas id="cntCv" role="img" aria-label="Reps"></canvas><span id="runOf"></span></div>
   <div class="ov" id="pbar" hidden><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
   <div class="ov" id="plus">+1</div>
-  <div id="rest" hidden><span class="lbl">Rest</span><canvas id="restCv" role="img" aria-label="Rest time left"></canvas><div id="restNext"></div></div>
+  <div id="rest" hidden><span class="lbl">Rest</span><canvas id="restCv" role="img" aria-label="Rest time left"></canvas><div id="restNext"></div><canvas id="restFig" role="img" aria-label="Your recorded rep of the next movement, looping"></canvas></div>
   <div class="ov" id="big"><canvas id="bigCv"></canvas></div>
   <div class="ov" id="msg"></div>
+  <div class="ov" id="cheer" aria-live="polite"></div>
+  <div class="ov" id="farHint">Walk up to the phone for controls</div>
   <div id="runCtl" hidden><button class="ghost n" id="runMinus" aria-label="Remove one rep">−1</button><button class="ghost n" id="runPlus" aria-label="Add one rep">+1</button><button class="ghost grow" id="runNext">Next</button><button class="red n" id="runEnd">End</button></div>
 </div>
 
 <div class="card" id="recCard" hidden>
+  <span class="lbl">Step 2 of 5 · Record</span>
   <ol class="tips">
     <li>Prop the phone up and step back.</li>
     <li><b>Stand in a T-pose</b> with your whole body in frame. This sets where the floor is. The 5-second countdown starts on its own.</li>
@@ -259,8 +292,10 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
 
 <!-- REVIEW -->
 <section data-screen="rev" hidden>
+  <div class="steps" aria-hidden="true"><span class="on"></span><span class="on"></span><span class="on"></span><span></span><span></span></div>
   <div class="card">
-    <h2>Trim to exactly one rep</h2>
+    <span class="lbl">Step 3 of 5 · Check</span>
+    <h2 style="margin-top:6px">Trim to exactly one rep</h2>
     <p class="hint" id="rhint" style="margin:6px 0 6px"></p>
     <canvas id="tl"></canvas>
     <div class="times"><span>Start <b id="tS">0.0</b> s</span><span>Rep <b id="tL">0.0</b> s</span><span>End <b id="tE">0.0</b> s</span></div>
@@ -279,10 +314,11 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
     <p class="hint">Drag the blue handles, or move the white playhead and tap Start or End here. Drag the 3D figure to rotate it.</p>
   </div>
   <div class="card">
+    <div class="lbl" style="margin-bottom:8px">Step 4 of 5 · Name it</div>
     <input id="nm" placeholder="Name, e.g. Push-up" maxlength="40">
     <div class="flbl"><span class="lbl">Exercise type</span><span class="lbl" id="exWhy"></span></div>
     <select id="ex" aria-label="Exercise type"></select>
-    <div class="row" style="margin-top:12px"><button id="save">Save movement</button><button class="sec n" id="redo">Re-record</button><button class="txt n" id="revCancel">Cancel</button></div>
+    <div class="row" style="margin-top:12px"><button id="save">Save and try it</button><button class="sec n" id="redo">Re-record</button><button class="txt n" id="revCancel">Cancel</button></div>
   </div>
 </section>
 
@@ -342,6 +378,7 @@ function go(s){
   $('recCard').hidden=s!=='rec'; $('revStage').hidden=s!=='rev';
   for(const id of ['runTop','cntBox','pbar','runCtl']) $(id).hidden=s!=='run';
   $('rest').hidden=true; $('recDot').style.display='none'; clearCv($('bigCv')); if(s!=='run'&&s!=='rec') msg('');
+  stopFig(); $('cheer').classList.remove('show'); if(s!=='run') $('camStage').classList.remove('far');
   $('tabs').hidden=!TABS.includes(s); document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===s?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   document.body.style.overflow=s==='run'?'hidden':'';
   if(cdTimer){clearInterval(cdTimer);cdTimer=null}
@@ -421,7 +458,7 @@ function loop(now){
     }
   }
   ctx.restore();
-  if(screen==='rec') recFrame(s,full); else cntFrame(s);
+  if(screen==='rec') recFrame(s,full); else {proxFrame(lm); cntFrame(s)}
 }
 requestAnimationFrame(loop);
 
@@ -435,13 +472,14 @@ function say(t){try{if(!enVoice)pickVoice();speechSynthesis.cancel();const u=new
 const energy=(a,b)=>a.reduce((s,x,k)=>s+Math.abs(x-b[k]),0);
 
 // ---------- 1 · RECORD ----------
-async function startRecord(){
-  go('rec'); rs=null; $('recStop').hidden=true;
+function startRecord(){go('rec'); rs=null; $('recStop').hidden=true; $('recSetup').hidden=false; $('camStage').hidden=$('recCard').hidden=true; getHQ().catch(()=>{})}
+$('recGo').onclick=()=>beginRecord();
+async function beginRecord(){
+  $('recSetup').hidden=true; $('camStage').hidden=$('recCard').hidden=false; $('st2').className='on';
   if(!await ensureCam()) return;
   rs={phase:'aim',okSince:0}; msg('Stand in a T-pose with your whole body in frame');
   getHQ().catch(()=>{}); // start downloading the accurate model during setup
 }
-$('mvList').addEventListener('click',ev=>{if(ev.target.closest('#newMv'))startRecord()});
 $('recCancel').onclick=()=>{rs=null;busy=false;stopMR();go('lib')};
 $('recStop').onclick=()=>{if(rs&&rs.phase==='rec')finishRec()};
 
@@ -782,7 +820,7 @@ $('stepB').onclick=()=>{ed.playing=false;ed.ph=Math.max(0,ed.ph-1)};
 $('stepF').onclick=()=>{ed.playing=false;ed.ph=Math.min(ed.n-1,ed.ph+1)};
 $('setS').onclick=()=>{ed.s0=Math.min(ed.ph,ed.s1-5)};
 $('setE').onclick=()=>{ed.s1=Math.max(ed.ph,ed.s0+5)};
-$('redo').onclick=startRecord;
+$('redo').onclick=()=>{startRecord();beginRecord()};
 $('revCancel').onclick=()=>{ed=null;go('lib')};
 
 // ---------- exercise type: FIT exercise_category + muscle groups (primary 1.0, secondary 0.4) ----------
@@ -901,12 +939,13 @@ $('save').onclick=()=>{
   if(!tp){$('rhint').textContent='The selection is too short. Make it cover one full rep.';return}
   // keep the trimmed rep plus ~1.5 s either side so it can be re-edited
   const a=Math.max(0,ed.s0-45), b=Math.min(ed.n-1,ed.s1+45), t0=ed.frames[a].t;
-  const m={...tp,v:3,cal:ed.cal,id:ed.id||Date.now(),name:$('nm').value.trim()||'Movement '+(mvs.length+1),ex:EXK[$('ex').value]?$('ex').value:'other',sm:+$('smooth').value,
+  const prev=mvs.find(x=>x.id===ed.id), isNew=!prev;
+  const m={...tp,v:3,best:prev?.best,thr:prev?.thr,cal:ed.cal,id:ed.id||Date.now(),name:$('nm').value.trim()||'Movement '+(mvs.length+1),ex:EXK[$('ex').value]?$('ex').value:'other',sm:+$('smooth').value,
     frames:ed.frames.slice(a,b+1).map(f=>({t:f.t-t0,p:f.p,h:f.h,d:f.d})),s0:ed.s0-a,s1:ed.s1-a};
   const i=mvs.findIndex(x=>x.id===m.id); i>=0?mvs[i]=m:mvs.push(m);
   if(!save('rr3_mv',mvs)){m.frames=m.frames.slice(m.s0,m.s1+1).map(f=>({t:f.t-m.frames[m.s0].t,p:f.p,h:f.h,d:f.d}));m.s1-=m.s0;m.s0=0;
     if(!save('rr3_mv',mvs)){$('rhint').textContent='Phone storage is full. Delete a movement first.';mvs=load('rr3_mv',[]);return}}
-  ed=null; go('lib');
+  ed=null; if(isNew) startTry(m.id); else go('lib');
 };
 
 // ---------- FIT export: Activity file, sport training / strength_training, one set message per set + rests ----------
@@ -1022,7 +1061,7 @@ function stepSide(tr,s,thr,Tm){
   const score=j=>D[j]/L[j]/tr.s, dur=j=>s.t-S[j];
   let prog=0;
   for(let j=n-1;j>0;j--) if(score(j)<thr*1.6&&dur(j)>Tm*0.35*(j/(n-1))&&dur(j)<Tm*3){prog=j/(n-1);break}
-  return {prog,done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3};
+  return {prog,sc:score(n-1),done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3};
 }
 function setRing(p,done){const n=Math.round(Math.max(0,Math.min(1,p))*24);$('pbar').querySelectorAll('b').forEach((e,i)=>e.classList.toggle('on',i<n));$('pbar').classList.toggle('done',!!done)}
 const cntH=()=>Math.round(Math.min(200,innerHeight*0.25));
@@ -1031,29 +1070,58 @@ function cntFrame(s){
   if(!cs||cs.phase!=='run') return;
   if(!s){msg('Can’t see you. Step into frame');return}
   msg(cs.sideTxt||'');
-  const m=cs.m, thr=m.thr??0.4;
+  const m=cs.m, thr=run?.try?TRY_THR:(m.thr??0.4);
   const res=cs.tr.map(tr=>stepSide(tr,s,thr,m.T));
   const prog=Math.max(...res.map(r=>r.prog));
   cs.prog+=(prog-cs.prog)*0.45;
   const hit=res.findIndex(r=>r.done);
   if(hit>=0&&s.t-cs.lastRep>m.T*0.4){
-    cs.reps++; cs.lastRep=s.t; resetDTW(); cs.prog=0; repDone();
+    if(cs.reps) cs.durs.push(s.t-cs.lastRep); cs.scores.push(res[hit].sc);
+    cs.reps++; cs.lastRep=s.t; cs.peak=0; cs.cheered=false; resetDTW(); cs.prog=0; repDone();
     if(m.oneSided) cs.sideTxt=hit?'Last rep: other side':'Last rep: recorded side';
     return;
   }
   if(s.t-cs.lastRep>250) setRing(cs.prog);
+  cs.peak=Math.max(cs.peak,cs.prog);
+  if(!cs.cheered&&!run?.try){const c=cheerCheck({reps:cs.reps,target:cs.target,durs:cs.durs,since:s.t-cs.lastRep,prog:cs.prog,peak:cs.peak}); if(c){cs.cheered=true;cheer(c)}}
+  if(run?.max&&cs.reps&&s.t-cs.lastRep>MAX_IDLE) itemDone();
 }
+// ---------- encouragement: a rep that drags on, or one that stalls halfway and falls back ----------
+const TRY_THR=0.7, MAX_IDLE=6000;
+function cheerCheck({reps,target,durs,since,prog,peak}){
+  if(reps<2||durs.length<1) return null;
+  const med=[...durs].sort((a,b)=>a-b)[durs.length>>1];
+  const slow=since>med*1.4&&prog>0.3, stalled=peak>=0.5&&prog<0.2&&since>med*0.8;
+  if(!slow&&!stalled) return null;
+  const left=target?target-reps:0;
+  return left>0&&left<=3?(left===1?'Just 1 more!':`Just ${left} more!`):reps%2?'Push!':'You can do it!';
+}
+let cheerT=0;
+function cheer(t){const el=$('cheer'); el.textContent=t; el.classList.add('show'); say(t); clearTimeout(cheerT); cheerT=setTimeout(()=>el.classList.remove('show'),1800)}
+
+// ---------- far / near: controls only when you're at the phone ----------
+const px={state:true,want:true,since:0,seen:0};
+function proxFrame(lm){
+  if(screen!=='run') return; const now=performance.now(); let near;
+  if(!lm) near=now-px.seen>1000;
+  else{px.seen=now; const faceW=Math.abs(lm[7].x-lm[8].x), shW=Math.abs(lm[11].x-lm[12].x), legs=[27,28].some(i=>(lm[i].visibility??1)>0.5&&lm[i].y<1);
+    near=faceW>0.16||shW>0.45||(!legs&&shW>0.3)}
+  if(near!==px.want){px.want=near;px.since=now}
+  if(near!==px.state&&now-px.since>500) setNear(near);
+}
+function setNear(v){px.state=v; $('camStage').classList.toggle('far',!v)}
 function repDone(){
   setRing(1,true); setTimeout(()=>{if(cs)setRing(cs.prog)},450); drawCount();
   for(const el of[$('cntBox'),$('plus'),$('camStage')]){const k=el.id==='cntBox'?'pop':el.id==='plus'?'show':'flash';el.classList.remove(k);void el.offsetWidth;el.classList.add(k)}
   beep(1320,.12); if(voice&&!(cs.target&&cs.reps>=cs.target)) setTimeout(()=>say(cs.reps),120);
   try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}
   if(cs.target&&cs.reps>=cs.target) setTimeout(itemDone,350);
+  if(run?.max&&cs.m.best&&cs.reps===cs.m.best+1) setTimeout(()=>say('New best'),700);
 }
-async function startRun(plan,title,wid,rounds){
+async function startRun(plan,title,wid,rounds,mode){
   if(!plan.length) return;
-  run={plan,title,wid,rounds,i:0,t0:Date.now(),sets:[]};
-  go('run'); $('runName').textContent=title;
+  run={plan,title,wid,rounds,i:0,t0:Date.now(),sets:[],max:mode==='max',try:mode==='try'};
+  go('run'); $('runName').textContent=title; setNear(true); px.seen=performance.now();
   if(await ensureCam()) beginItem(5); else {$('runCtl').hidden=false}
 }
 function startWorkout(id){
@@ -1061,18 +1129,22 @@ function startWorkout(id){
   const plan=[]; for(let r=1;r<=w.rounds;r++) w.steps.forEach(st=>{if(mvName(st.mv))plan.push({mv:st.mv,reps:+st.reps,set:r})});
   startRun(plan,w.name,w.id,w.rounds);
 }
-function startCount(id){const m=mvs.find(x=>x.id===id); if(m) startRun([{mv:id,reps:null,set:1}],m.name,null,1)}
+// unlimited: as many as you can; ends 6 s after the last rep (or End), keeps a personal best
+function startCount(id){const m=mvs.find(x=>x.id===id); if(m) startRun([{mv:id,reps:null,set:1}],m.name,null,1,'max')}
+// try it: 3 reps right after teaching, counted with a loose threshold; their scores set this movement's threshold
+function startTry(id){const m=mvs.find(x=>x.id===id); if(m) startRun([{mv:id,reps:3,set:1}],m.name,null,1,'try')}
 function countdown(sec,then){
   if(cdTimer)clearInterval(cdTimer); let left=sec; const show=()=>dotText($('bigCv'),left,{h:Math.min(300,innerHeight*.36)}); show(); beep(660);
   cdTimer=setInterval(()=>{left--; if(left>0){show();beep(660)} else {clearInterval(cdTimer);cdTimer=null;clearCv($('bigCv'));beep(1200);say('Go');then()}},1000);
 }
 function beginItem(cd){
   const it=run.plan[run.i], m=mvs.find(x=>x.id===it.mv);
-  cs={m,phase:'cd',reps:0,lastRep:0,prog:0,target:it.reps}; resetDTW(); setRing(0); drawCount(); $('cntBox').style.visibility='hidden'; $('runMinus').hidden=$('runPlus').hidden=false;
+  cs={m,phase:'cd',reps:0,lastRep:0,prog:0,target:it.reps,durs:[],scores:[],peak:0,cheered:false}; resetDTW(); setRing(0); drawCount(); $('cntBox').style.visibility='hidden'; $('runMinus').hidden=$('runPlus').hidden=false;
   $('runName').textContent=m.name;
-  $('runSet').textContent=run.plan.length>1?`Set ${it.set} of ${run.rounds}`:(it.reps?'':'Free count');
+  $('runSet').textContent=run.try?'Try it · 3 reps':run.max?(m.best?`Unlimited · best ${+m.best}`:'Unlimited'):run.plan.length>1?`Set ${it.set} of ${run.rounds}`:'';
   $('runNext').textContent=it.reps?'Next':'Finish'; $('runNext').hidden=!it.reps&&run.plan.length===1;
-  msg('Get into position'); if(run.i===0||cd>3) say(it.reps?`${it.reps} ${m.name}`:m.name);
+  msg(run.max?'As many as you can. It stops 6 s after your last rep':'Get into position');
+  if(run.try) say('Try it. Do 3 reps'); else if(run.i===0||cd>3) say(it.reps?`${it.reps} ${m.name}`:`${m.name}. As many as you can`);
   countdown(cd,()=>{if(!cs)return;$('cntBox').style.visibility='';cs.phase='run';cs.a=Date.now();cs.lastRep=performance.now();resetDTW();msg('')});
 }
 function pushSet(){if(cs&&cs.reps){const b=Date.now(); run.sets.push({mv:cs.m.id,n:cs.m.name,e:mvEx(cs.m),r:cs.reps,tgt:cs.target||null,a:cs.a||b,b})}}
@@ -1090,21 +1162,66 @@ function startRest(sec,nx,it){
   const tick=()=>{const left=Math.max(0,Math.ceil((end-Date.now())/1000)); if(left!==lastS){dotText($('restCv'),mmss(left),{h:Math.min(110,innerHeight*.14)});
     if(left<=3&&left>0)beep(660)} lastS=left; if(left<=0)endRest()};
   if(restTimer)clearInterval(restTimer); restTimer=setInterval(tick,200); tick();
+  startFig($('restFig'),mvs.find(x=>x.id===nx.mv));
 }
-function endRest(){if(restTimer){clearInterval(restTimer);restTimer=null} $('rest').hidden=true; if(run&&run.i<run.plan.length) beginItem(3)}
-$('runPlus').onclick=()=>{if(!cs||cs.phase==='done')return;cs.reps++;drawCount();if(cs.target&&cs.reps>=cs.target)itemDone()};
+function endRest(){if(restTimer){clearInterval(restTimer);restTimer=null} stopFig(); $('rest').hidden=true; if(run&&run.i<run.plan.length) beginItem(3)}
+$('runPlus').onclick=()=>{if(!cs||cs.phase==='done')return;cs.reps++;cs.lastRep=performance.now();drawCount();if(cs.target&&cs.reps>=cs.target)itemDone()};
 $('runMinus').onclick=()=>{if(!cs||cs.phase==='done'||cs.reps<1)return;cs.reps--;drawCount()};
 $('runNext').onclick=()=>{if(!run)return; if(!$('rest').hidden){endRest();return} if(cdTimer){clearInterval(cdTimer);cdTimer=null;clearCv($('bigCv'));$('cntBox').style.visibility=''} if(cs&&cs.phase!=='done')itemDone()};
 $('runEnd').onclick=()=>{if(!run)return; if(cs&&cs.phase!=='done')pushSet(); finishRun(true)};
 function finishRun(early){
   if(restTimer){clearInterval(restTimer);restTimer=null} if(cdTimer){clearInterval(cdTimer);cdTimer=null}
   $('rest').hidden=true; clearCv($('bigCv')); if(cs)cs.phase='done';
-  const r=run; run=null; cs=null;
+  const r=run, scores=cs?.scores||[]; run=null; cs=null; stopFig();
+  if(r.try) return tryDone(r,scores);
   if(!r.sets.length){msg('');go(r.wid?'train':'lib');return}
+  let pb=null;
+  if(r.max){const m=mvs.find(x=>x.id===r.plan[0].mv), n=r.sets[0].r; if(m&&n>(m.best||0)){pb={old:m.best||0,n};m.best=n;save('rr3_mv',mvs)}}
   const s={id:Date.now(),n:r.title,wid:r.wid,t0:r.t0,t1:Date.now(),sets:r.sets}; ses.unshift(s); saveSes();
   if(r.wid){const w=wos.find(x=>x.id===r.wid); if(w){w.last=s.t1;save('rr3_wo',wos)}}
-  say(early?'Session ended':r.plan.length>1?'Workout complete. Well done':`${sesReps(s)} reps`);
+  s.pb=pb?pb.n:undefined; if(pb) saveSes();
+  say(pb&&pb.old?`${pb.n}. New personal best`:early?'Session ended':r.plan.length>1?'Workout complete. Well done':`${sesReps(s)} reps`);
   openSession(s.id,true);
+}
+function tryDone(r,scores){
+  sumId=null;
+  const m=mvs.find(x=>x.id===r.plan[0].mv), n=scores.length;
+  let thr=null; if(m&&n){thr=Math.min(0.7,Math.max(0.25,Math.max(...scores)*1.35)); m.thr=+thr.toFixed(3); save('rr3_mv',mvs)}
+  const feel=thr==null?'':thr<0.35?'strict':thr>0.55?'loose':'normal';
+  $('sumBody').innerHTML=`<div class="steps" aria-hidden="true"><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span><span class="on"></span></div>
+    <div class="card"><span class="lbl">Step 5 of 5 · Try it</span><h2 style="margin-top:6px;font-size:26px">${esc(m?.name||'')}</h2>
+    <div class="sumNum"><canvas id="sumCv" role="img" aria-label="${n} of 3 reps counted"></canvas><span class="lbl" style="padding-bottom:4px">of 3 reps counted</span></div>
+    <p class="hint" style="font-size:15px;color:var(--ink)">${n>=3?`It counts this movement. Sensitivity set to <b>${feel}</b> from your reps.`:n?`It counted ${n} of 3. Sensitivity set to <b>${feel}</b>. Try again to check, or re-record if it keeps missing reps.`:'It didn’t count any reps. Try again, or re-record with the full rep in frame.'}</p></div>
+    <div class="row"><button id="tryOk">${n>=3?'Done':'Keep it'}</button><button class="sec n" id="tryAgain">Try again</button><button class="txt n" id="tryRedo">Re-record</button></div>`;
+  go('sum'); $('sumBody').hidden=false;
+  dotText($('sumCv'),n,{h:84,on:'#0B0B0C',off:'#E6E8EC'});
+  $('tryOk').onclick=()=>{libPane='mv';go('lib')}; $('tryAgain').onclick=()=>startTry(m.id); $('tryRedo').onclick=()=>{startRecord();beginRecord()};
+}
+
+// ---------- dot figure: a movement's recorded rep, looping, rasterised onto the dot grid ----------
+let figRAF=0;
+function stopFig(){cancelAnimationFrame(figRAF);figRAF=0}
+function startFig(c,m){
+  stopFig(); if(!m?.frames?.length){c.hidden=true;return} c.hidden=false;
+  const fr=m.frames.slice(m.s0,m.s1+1), d=dispFrames(fr,m.cal,0.3).map(f=>f.map(q=>[q[0]*0.55+q[2]*0.85,q[1]])), ts=fr.map(f=>f.t-fr[0].t);
+  const p=9, cols=Math.max(12,Math.floor(Math.min(300,innerWidth-48)/p)), rows=Math.max(12,Math.floor(Math.min(360,innerHeight*0.42)/p));
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; d.forEach(f=>f.forEach(q=>{x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1])}));
+  y1+=0.12; const k=Math.min((cols-3)/(x1-x0||1),(rows-3)/(y1-y0||1)), mx=(x0+x1)/2, my=(y0+y1)/2;
+  const C=q=>[(cols-1)/2+(q[0]-mx)*k,(rows-1)/2-(q[1]-my)*k], COL=['','#ffffff','#7C90FF','#C9D1FF'];
+  const lit=d.map(f=>{const g=new Uint8Array(cols*rows), put=(x,y,v)=>{const cx=Math.round(x),cy=Math.round(y); if(cx>=0&&cy>=0&&cx<cols&&cy<rows&&(!g[cy*cols+cx]||v===2)) g[cy*cols+cx]=v};
+    for(const [a,b] of BONES){const A=C(f[KI[a]]),B=C(f[KI[b]]),L=Math.hypot(B[0]-A[0],B[1]-A[1]),v=LIMB(a,b)==='#7C90FF'?2:LIMB(a,b)==='#ffffff'?1:3;
+      for(let u=0;u<=L;u+=0.35){const t=L?u/L:0; put(A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,v)}}
+    const e7=C(f[KI[7]]),e8=C(f[KI[8]]),hc=[(e7[0]+e8[0])/2,(e7[1]+e8[1])/2], hr=Math.max(1.2,0.1*k);
+    for(let yy=-hr;yy<=hr;yy+=0.5)for(let xx=-hr;xx<=hr;xx+=0.5) if(xx*xx+yy*yy<=hr*hr) put(hc[0]+xx,hc[1]+yy,3);
+    const sh=C([(f[KI[11]][0]+f[KI[12]][0])/2,(f[KI[11]][1]+f[KI[12]][1])/2]); for(let u=0;u<=1;u+=0.1) put(sh[0]+(hc[0]-sh[0])*u,sh[1]+(hc[1]-sh[1])*u,3);
+    return g});
+  const dpr=devicePixelRatio||1; c.style.width=cols*p+'px'; c.style.height=rows*p+'px'; c.width=cols*p*dpr; c.height=rows*p*dpr;
+  const x=c.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0);
+  const T=(ts.at(-1)||1)+500, start=performance.now(); let last=-1;
+  const draw=now=>{figRAF=requestAnimationFrame(draw); const el=(now-start)%T; let i=0; while(i<ts.length-1&&ts[i+1]<=el)i++;
+    if(i===last) return; last=i; x.clearRect(0,0,cols*p,rows*p); const g=lit[i];
+    for(let j=0;j<g.length;j++){x.fillStyle=g[j]?COL[g[j]]:'rgba(255,255,255,.06)';x.beginPath();x.arc((j%cols+.5)*p,(Math.floor(j/cols)+.5)*p,p*.36,0,7);x.fill()}};
+  figRAF=requestAnimationFrame(draw);
 }
 
 // ---------- session summary / detail ----------
@@ -1113,10 +1230,11 @@ const fmtTime=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-dig
 let sumId=null, sumFresh=false;
 function openSession(id,fresh){sumId=id;sumFresh=!!fresh;go('sum')}
 function renderSum(){
+  if(sumId==null) return;
   const s=ses.find(x=>x.id===sumId); if(!s){go('hist');return}
   const total=sesReps(s), mins=Math.max(1,Math.round((s.t1-s.t0)/60000)), canFit=s.sets.length&&s.sets.every(x=>x.a&&x.b);
   $('sumBody').innerHTML=`<div class="sumTop"><button class="txt n" id="sumBack" style="padding-left:0">${sumFresh?'':'← '}${sumFresh?'':'History'}</button>${sumFresh?'<button class="ink n" id="sumDone">Done</button>':''}</div>
-    <div class="card"><span class="lbl">${esc(fmtDay(s.t1))} · ${esc(fmtTime(s.t0))}</span><h2 style="margin-top:6px;font-size:26px">${esc(s.n)}</h2>
+    <div class="card"><span class="lbl">${esc(fmtDay(s.t1))} · ${esc(fmtTime(s.t0))}</span><h2 style="margin-top:6px;font-size:26px">${esc(s.n)}${s.pb?'<span class="best">New best</span>':''}</h2>
       <div class="sumNum"><canvas id="sumCv" role="img" aria-label="${total} reps"></canvas><span class="lbl" style="padding-bottom:4px">reps · ${mins} min · ${s.sets.length} set${s.sets.length===1?'':'s'}</span></div></div>
     <div class="card"><canvas class="hm" id="sumHm" aria-label="Muscles trained this session"></canvas></div>
     <div class="card"><div class="lbl" style="margin-bottom:4px">Sets${s.old?'':' · fix a miscount here'}</div><ul class="sets">${s.sets.map((x,i)=>`<li><span><b>${esc(x.n)}</b><small>${esc(exLabel(x.e))}${x.tgt?` · target ${+x.tgt}`:''}</small></span>
@@ -1226,6 +1344,7 @@ $('sesList').onclick=ev=>{const b=ev.target.closest('[data-s]'); if(b) openSessi
 
 // ---------- train dashboard ----------
 const ARW='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"></path><path d="M13 6l6 6-6 6"></path></svg>';
+const bestMv=()=>mvs.filter(m=>m.best).sort((a,b)=>(b.best||0)-(a.best||0))[0];
 function nextWorkout(){ // rotation: the workout done least recently comes up next
   const ok=wos.filter(w=>w.steps.some(s=>mvName(s.mv))); if(!ok.length) return null;
   return ok.reduce((a,w)=>(w.last||0)<(a.last||0)?w:a);
@@ -1254,7 +1373,7 @@ function renderTrain(){
   requestAnimationFrame(()=>drawHeat($('wkHm'),L,{labels:false}));
   const others=wos.filter(w=>w!==nw).slice(0,3);
   $('quick').innerHTML=others.map(w=>`<button class="item" data-qw="${+w.id}"><span><b>${esc(w.name)}</b><small>${+w.rounds} sets · ${w.steps.length} movement${w.steps.length===1?'':'s'}</small></span>${ARW}</button>`).join('')
-    +`<button class="item" id="qCount"><span><b>Count a movement</b><small>${mvs.length?'Pick one from your library, no target':'Teach a movement first'}</small></span>${ARW}</button>`
+    +`<button class="item" id="qCount"><span><b>Unlimited</b><small>${mvs.length?'As many as you can of one movement'+(bestMv()?` · best ${+bestMv().best} ${esc(bestMv().name)}`:''):'Teach a movement first'}</small></span>${ARW}</button>`
     +`<button class="item" id="qTeach"><span><b>Teach a new movement</b><small>Record one example</small></span>${ARW}</button>`;
   drawThumbs();
 }
@@ -1296,8 +1415,8 @@ function renderLib(){
 }
 function renderSheet(){
   const m=mvs.find(x=>x.id===selMv); $('mvSheet').hidden=!m; if(!m) return;
-  $('mvSheet').innerHTML=`<div class="nm">${esc(m.name)}<small>${esc(exLabel(m.ex))} · ${(m.T/1000).toFixed(1)} s per rep${m.oneSided?' · one-sided, counts both sides':''}</small></div>
-    <div class="row"><button data-a="cnt" data-id="${+m.id}">Count</button><button class="ghost n" data-a="edit" data-id="${+m.id}">Edit</button><button class="txt n" data-a="del" data-id="${+m.id}">Delete</button></div>`;
+  $('mvSheet').innerHTML=`<div class="nm">${esc(m.name)}<small>${esc(exLabel(m.ex))} · ${(m.T/1000).toFixed(1)} s per rep${m.best?` · best ${+m.best}`:''}${m.oneSided?' · one-sided, counts both sides':''}</small></div>
+    <div class="row"><button data-a="cnt" data-id="${+m.id}">Unlimited</button><button class="ghost n" data-a="try" data-id="${+m.id}">Try</button><button class="ghost n" data-a="edit" data-id="${+m.id}">Edit</button><button class="txt n" data-a="del" data-id="${+m.id}">Delete</button></div>`;
 }
 $('libSeg').onclick=ev=>{const b=ev.target.closest('button[data-p]'); if(!b) return; libPane=b.dataset.p; renderLib()};
 $('mvSearch').oninput=renderLib;
@@ -1307,7 +1426,7 @@ $('mvList').addEventListener('click',ev=>{
   document.querySelectorAll('.tile[data-pick]').forEach(e=>e.classList.toggle('sel',+e.dataset.pick===selMv));renderSheet()});
 $('mvSheet').onclick=ev=>{
   const b=ev.target.closest('button'); if(!b) return; const id=+b.dataset.id, m=mvs.find(x=>x.id===id); if(!m) return;
-  if(b.dataset.a==='cnt') startCount(id);
+  if(b.dataset.a==='cnt') startCount(id); else if(b.dataset.a==='try') startTry(id);
   else if(b.dataset.a==='edit') openEditor(m);
   else if(b.dataset.a==='del'){ if(b.dataset.sure){mvs=mvs.filter(x=>x.id!==id);save('rr3_mv',mvs);selMv=null;renderLib()} else {b.dataset.sure=1;b.textContent='Sure?';b.className='red n'} }
 };

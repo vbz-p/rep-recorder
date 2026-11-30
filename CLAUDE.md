@@ -4,7 +4,7 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.17, Dec 2026)
+## Status (fw 0.18, Dec 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
@@ -19,18 +19,19 @@ Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Stra
 
 ### Screens (fw 0.17 structure, agreed with the owner)
 - Tabs (bottom bar): **train** (dashboard) · **lib** (Movements | Workouts) · **hist** (heatmap + sessions by week).
-- Full screens: rec (teach) · rev (review/trim + name + type) · run (full-screen camera runner) · sum (session summary/detail) · wb (workout builder).
+- Full screens: rec (teach: setup → record) · rev (check: 3D + trim; name + type) · run (full-screen camera runner) · sum (session summary/detail, also the try-it result) · wb (workout builder).
 - Train dashboard: week strip (Mon–Sun, dot per trained day, today ringed), next-workout hero (rotation: the workout done least recently; lists movements, Start), last-7-days card (mini heatmap, sessions, reps, the muscle not trained longest), quick start (other workouts, count a movement, teach).
 - One runner for everything: a workout is a plan of items; counting one movement is a one-item plan with no target ("free count"). Every run ends in the same session summary: dot-matrix total, heatmap, sets with −/+ to fix miscounts afterwards, .fit export, delete.
 - Sessions: `{id, n, wid, t0, t1, sets:[{mv, n, e, r, tgt, a, b}]}`. Workouts store `last` (for rotation).
-- The sensitivity slider and the voice checkbox are gone from the UI: threshold = `m.thr ?? 0.4` (phase 2 sets it from a "try it" test), voice always on.
+- The sensitivity slider and the voice checkbox are gone from the UI: threshold = `m.thr ?? 0.4`, set by "try it"; voice always on.
 
-### Phase 2 (agreed, not built yet)
-- Far/near: far (whole body small in frame) = count only, voice and auto; near (face large, legs out of frame, or no pose >1 s) = controls slide up; ~0.5 s hysteresis; controls always at the end. No gestures.
-- Rest: the next movement's recorded rep loops as a dot-matrix figure.
-- Encouragement easter egg: a rep ≥1.4× slower than the set's earlier reps, or progress that stalls halfway → "Push!" / "You can do it" / "Just N more!" (max once per rep). Needs tuning on device.
-- Unlimited mode: open-ended set, ends after ~5 s without a rep or when you walk up; personal best per movement.
-- Teach wizard: setup → T-pose/record → check (3D + trim; the owner uses these, keep them) → name + type → "try it: do 3 reps" (also sets the threshold).
+### Phase 2 (fw 0.18)
+- **Far/near** (`proxFrame`, run screen only): near = face width >0.16 of the image, OR shoulders >0.45 wide, OR legs not visible with shoulders >0.3, OR no pose for >1 s. A state change needs 500 ms. Far hides the controls (`.stage.far`) and shows "Walk up to the phone for controls". No gestures. Starts near.
+- **Rest preview** (`startFig`): the next movement's trimmed rep (`dispFrames`, three-quarter view) rasterised to a 9 px dot grid and looped at its recorded timing; arms `#7C90FF`, legs white, torso/head `#C9D1FF`.
+- **Encouragement** (`cheerCheck`, pure): needs ≥2 reps; fires when the current rep runs >1.4× the median rep time with progress >0.3, or progress peaked ≥0.5 and fell below 0.2. "Just N more!" when 1–3 are left, else "Push!" / "You can do it!". Once per rep; spoken + cobalt pill. Not in try-it. Unit test: 7/7. Thresholds untuned on device.
+- **Unlimited** (library "Unlimited", quick start): one movement, no target; ends 6 s after the last rep (`MAX_IDLE`), or with End. Personal best in `m.best`; "New best" badge on the summary, spoken; best shown on the sheet and in quick start.
+- **Teach wizard**: 5-step bar. 1 setup (illustration + tips, camera starts on tap; the heavy model starts downloading here), 2 record (as before), 3 check (3D + trim, kept), 4 name + type, 5 **try it**: 3 reps counted with a loose threshold (0.7); `m.thr = clamp(max rep score × 1.35, 0.25, 0.7)`. Shown as strict/normal/loose. Try it doesn't create a session. Library sheet has "Try" to redo it.
+- Editing a movement keeps `best` and `thr`.
 
 ### Pose
 - MediaPipe Pose Landmarker. LIVE uses `lite` on getUserMedia at rAF rate. OFFLINE uses `heavy` (fallback `full`) on the recorded video.
