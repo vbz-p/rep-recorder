@@ -115,7 +115,8 @@ label.ck{display:flex;gap:8px;align-items:center;color:var(--dim);font-size:12px
 #mvSheet .acts{display:flex;gap:6px;flex-wrap:wrap}#mvSheet .acts button.txt{color:#ffffffb3}
 ul{list-style:none;padding:0;margin:0}ul li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px}
 ul li b{font:900 22px/1 var(--dot);color:var(--or);margin-right:4px}
-ul li span:last-child{color:var(--dim);white-space:nowrap;font-size:11px}
+ul li span:last-child{color:var(--dim);white-space:nowrap;font-size:11px;text-align:right}
+ul li button.fit{min-height:32px;padding:0;font-size:11px;color:var(--bl)}
 .empty{color:var(--dim);font-size:13px;padding:6px 0}
 #cntName,#woTitle{font:600 20px var(--mono);color:var(--ink)}#cntName::before,#woTitle::before{background:var(--or);border-radius:50%;width:9px;height:9px}
 /* workouts */
@@ -151,7 +152,7 @@ canvas.hm{width:100%;aspect-ratio:1.15;display:block;background:var(--lcd);borde
 </head>
 <body>
 <main>
-<header class="top"><div class="badge"><i></i>rr-1</div><h1>rep recorder</h1><span id="ver">fw 0.15<br>30.11.26 19:36</span></header>
+<header class="top"><div class="badge"><i></i>rr-1</div><h1>rep recorder</h1><span id="ver">fw 0.16<br>30.11.26 19:42</span></header>
 
 <div class="stage" id="camStage" hidden>
   <video id="vid" playsinline muted></video>
@@ -811,8 +812,9 @@ const EXNAME=[[/leg curl|hamstring curl|nordic/,'leg_curl'],[/calf/,'calf_raise'
 function exFromName(n){n=String(n||'').toLowerCase(); for(const [re,k] of EXNAME) if(re.test(n)) return k; return null}
 // dominant joints over the rep. f rows are the 20 features: 0-1 elbows, 2-3 shoulders, 4-5 hips, 6-7 knees,
 // 8-9 wrist height (+ = above shoulders), 10 torso tilt (0 upright, pi/2 lying). travel = hip rise/fall in the image,
-// in torso lengths (null if unknown): the only way to tell a pull-up from a press. Thresholds are first guesses.
-function exFromJoints(f,travel=null){
+// in torso lengths (null if unknown): the only way to tell a pull-up from a press. thigh = how vertical the thighs are
+// relative to gravity (1 standing, 0 lying/sitting; null if unknown): tells a deadlift from a sit-up. Thresholds are first guesses.
+function exFromJoints(f,travel=null,thigh=null){
   if(!f||f.length<4) return null;
   const col=k=>f.map(r=>r[k]), rg=k=>{const c=col(k);return Math.max(...c)-Math.min(...c)}, mn=k=>avg(col(k));
   const elb=Math.max(rg(0),rg(1)), sho=Math.max(rg(2),rg(3)), hip=Math.max(rg(4),rg(5)), knee=Math.max(rg(6),rg(7));
@@ -826,7 +828,7 @@ function exFromJoints(f,travel=null){
   }
   if(sho>1.2&&tiltR<0.4&&(hip>0.3||knee>0.5)) return 'total_body';
   if(knee>0.6&&hip>0.6) return hipAsym>0.6?'lunge':'squat';
-  if(hip>0.6&&knee<0.6) return wrMax>-0.4?'hip_swing':'deadlift';
+  if(hip>0.6&&knee<0.6){ if(thigh!=null&&thigh<0.6&&tiltR>0.5) return 'sit_up'; return wrMax>-0.4?'hip_swing':'deadlift' }
   if(sho>0.6&&elb>0.6){ if(wrMin>0.4||(travel!=null&&travel>0.4&&wrMax>0.5)) return 'pull_up'; if(tilt>0.4) return 'row'; if(wr>-0.3) return 'shoulder_press'; return 'row' }
   if(elb>0.8) return wr>0.3?'triceps_extension':'curl';
   if(sho>0.6) return 'lateral_raise';
@@ -839,11 +841,16 @@ function hipTravel(fr){
   const hy=fr.map(f=>(f.d[KI[23]][1]+f.d[KI[24]][1])/2), tor=mdn(fr.map(f=>Math.hypot((f.d[KI[11]][0]+f.d[KI[12]][0]-f.d[KI[23]][0]-f.d[KI[24]][0])/2,(f.d[KI[11]][1]+f.d[KI[12]][1]-f.d[KI[23]][1]-f.d[KI[24]][1])/2)));
   return tor>0.01?(Math.max(...hy)-Math.min(...hy))/tor:null;
 }
-function suggestEx(name,f,travel){const n=exFromName(name); if(n) return [n,'from name']; const j=exFromJoints(f,travel); return j?[j,'from joints']:['other','no clear match']}
+// mean |cos| of the hip->knee direction to the world vertical (MediaPipe world y points down; follows the camera's tilt)
+function thighVert(fr){
+  if(!fr.length) return null;
+  return avg(fr.map(f=>avg([[23,25],[24,26]].map(([h,k])=>{const d=sub(f.p[KI[k]],f.p[KI[h]]);return Math.abs(d[1])/len(d)}))));
+}
+function suggestEx(name,f,travel,thigh){const n=exFromName(name); if(n) return [n,'from name']; const j=exFromJoints(f,travel,thigh); return j?[j,'from joints']:['other','no clear match']}
 $('ex').innerHTML=EX.map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('');
 function refreshEx(){
   if(!ed||ed.exSure) return;
-  const [k,why]=suggestEx($('nm').value,ed.f.slice(ed.s0,ed.s1+1),hipTravel(ed.frames.slice(ed.s0,ed.s1+1))); $('ex').value=k; $('exWhy').textContent='suggested · '+why;
+  const [k,why]=suggestEx($('nm').value,ed.f.slice(ed.s0,ed.s1+1),hipTravel(ed.frames.slice(ed.s0,ed.s1+1)),thighVert(ed.frames.slice(ed.s0,ed.s1+1))); $('ex').value=k; $('exWhy').textContent='suggested · '+why;
 }
 $('nm').addEventListener('input',refreshEx);
 $('ex').onchange=()=>{if(ed){ed.exSure=true;$('exWhy').textContent='set by you'}};
@@ -935,12 +942,13 @@ $('cntGo').onclick=()=>{
   if(cs.phase==='ready'){
     cs.phase='cd'; $('cntGo').textContent='Stop & log'; $('cntGo').className='red';
     let left=5; $('big').textContent=left; beep(660); msg('Get into position…');
-    cdTimer=setInterval(()=>{left--; if(left>0){$('big').textContent=left;beep(660)} else {clearInterval(cdTimer);cdTimer=null;$('big').textContent='';beep(1200);say('Go');cs.phase='run';cs.lastRep=performance.now();resetDTW()}},1000);
+    cdTimer=setInterval(()=>{left--; if(left>0){$('big').textContent=left;beep(660)} else {clearInterval(cdTimer);cdTimer=null;$('big').textContent='';beep(1200);say('Go');cs.phase='run';cs.a=Date.now();cs.lastRep=performance.now();resetDTW()}},1000);
   }else stopCount();
 };
 function stopCount(){
   if(cdTimer){clearInterval(cdTimer);cdTimer=null} $('big').textContent='';
-  if(cs.reps){logs.unshift({n:cs.m.name,r:cs.reps,d:new Date().toISOString(),ex:{[mvEx(cs.m)]:cs.reps}});logs=logs.slice(0,500);save('rr3_log',logs)}
+  if(cs.reps){const b=Date.now(),a=cs.a||b;
+    logs.unshift({n:cs.m.name,r:cs.reps,d:new Date(b).toISOString(),ex:{[mvEx(cs.m)]:cs.reps},t0:a,sets:[{n:cs.m.name,e:mvEx(cs.m),r:cs.reps,a,b}]});logs=logs.slice(0,500);save('rr3_log',logs)}
   msg(cs.reps?`Logged ${cs.reps} reps`:'Stopped');
   cs.phase='ready'; cs.reps=0; cs.prog=0; setRing(0); $('cnum').textContent=0; $('cntGo').textContent='Start'; $('cntGo').className='';
 }
@@ -997,7 +1005,7 @@ async function startWorkout(id){
   const w=wos.find(x=>x.id===id); if(!w) return;
   const plan=[]; for(let r=1;r<=w.rounds;r++) w.steps.forEach((st,k)=>{if(mvName(st.mv))plan.push({mv:st.mv,reps:+st.reps,set:r,k})});
   if(!plan.length) return;
-  wo={w,plan,i:0,got:plan.map(()=>0),t0:Date.now()};
+  wo={w,plan,i:0,got:plan.map(()=>0),t0:Date.now(),sets:[]};
   $('woTitle').textContent=w.name; $('woCtl').hidden=$('woTip').hidden=false; go('wo'); renderPlan();
   if(await ensureCam()) beginItem(5);
 }
@@ -1020,11 +1028,13 @@ function beginItem(cd){
   $('cnum').textContent=0; $('count').querySelector('small').textContent=`of ${it.reps} · ${m.name}`;
   msg(cs.label+': get into position'); renderPlan();
   if(wo.i===0||cd>3) say(`${it.reps} ${m.name}`);
-  countdown(cd,()=>{if(!cs)return;cs.phase='run';cs.lastRep=performance.now();resetDTW()});
+  countdown(cd,()=>{if(!cs)return;cs.phase='run';cs.a=Date.now();cs.lastRep=performance.now();resetDTW()});
 }
+// keep each set's timing for the FIT export
+function pushSet(){if(cs&&cs.reps){const b=Date.now(); wo.sets.push({n:cs.m.name,e:mvEx(cs.m),r:cs.reps,a:cs.a||b,b})}}
 function itemDone(){
   if(!wo||!cs||cs.phase==='done') return;
-  cs.phase='done'; wo.got[wo.i]=cs.reps; const it=wo.plan[wo.i]; wo.i++; renderPlan();
+  pushSet(); cs.phase='done'; wo.got[wo.i]=cs.reps; const it=wo.plan[wo.i]; wo.i++; renderPlan();
   if(wo.i>=wo.plan.length) return finishWorkout();
   const nx=wo.plan[wo.i], rest=nx.set!==it.set?wo.w.restSet:wo.w.restEx;
   if(rest>0) startRest(rest,nx); else {say(`Next, ${nx.reps} ${mvName(nx.mv)}`);beginItem(3)}
@@ -1042,7 +1052,7 @@ $('restSkip').onclick=endRest;
 $('woPlus').onclick=()=>{if(!wo||!cs||cs.phase==='done')return;cs.reps++;$('cnum').textContent=cs.reps;renderPlan();if(cs.reps>=cs.target)itemDone()};
 $('woMinus').onclick=()=>{if(!wo||!cs||cs.phase==='done'||cs.reps<1)return;cs.reps--;$('cnum').textContent=cs.reps;renderPlan()};
 $('woNext').onclick=()=>{if(!wo)return; if(!$('rest').hidden){endRest();return} if(cdTimer){clearInterval(cdTimer);cdTimer=null;$('big').textContent=''} if(cs&&cs.phase!=='done')itemDone()};
-$('woEnd').onclick=()=>{if(!wo)return; if(wo.i<wo.plan.length&&cs&&cs.phase!=='done'){wo.got[wo.i]=cs.reps;wo.i++} finishWorkout(true)};
+$('woEnd').onclick=()=>{if(!wo)return; if(wo.i<wo.plan.length&&cs&&cs.phase!=='done'){pushSet();wo.got[wo.i]=cs.reps;wo.i++} finishWorkout(true)};
 function finishWorkout(early){
   if(restTimer){clearInterval(restTimer);restTimer=null} if(cdTimer){clearInterval(cdTimer);cdTimer=null}
   $('rest').hidden=true; $('big').textContent=''; if(cs)cs.phase='done';
@@ -1050,14 +1060,56 @@ function finishWorkout(early){
   const per={}; wo.plan.forEach((it,i)=>{if(i<wo.i)per[mvName(it.mv)]=(per[mvName(it.mv)]||0)+wo.got[i]});
   const detail=Object.entries(per).map(([n,r])=>`${r} ${n}`).join(' · ');
   const exr={}; wo.plan.forEach((it,i)=>{if(i<wo.i&&wo.got[i]){const k=mvEx(mvs.find(m=>m.id===it.mv));exr[k]=(exr[k]||0)+wo.got[i]}});
-  if(total){logs.unshift({n:wo.w.name,r:total,d:new Date().toISOString(),x:`${detail} · ${mins} min`,ex:exr});logs=logs.slice(0,500);save('rr3_log',logs)}
+  if(total){logs.unshift({n:wo.w.name,r:total,d:new Date().toISOString(),x:`${detail} · ${mins} min`,ex:exr,t0:wo.t0,sets:wo.sets});logs=logs.slice(0,500);save('rr3_log',logs)}
   say(early?'Workout ended':'Workout complete. Well done'); msg(early?'Workout ended':'Workout complete');
   $('woCtl').hidden=$('woTip').hidden=true;
-  $('woBody').innerHTML=`<div class="sum">${total}</div><p class="hint" style="margin:4px 0 12px">reps in ${mins} min${early?' (ended early)':''}</p><p style="margin:0 0 12px">${esc(detail)}</p><canvas class="hm" id="woHm" style="margin-bottom:12px"></canvas><button id="woDone" style="width:100%">Done</button>`;
+  $('woBody').innerHTML=`<div class="sum">${total}</div><p class="hint" style="margin:4px 0 12px">reps in ${mins} min${early?' (ended early)':''}</p><p style="margin:0 0 12px">${esc(detail)}</p><canvas class="hm" id="woHm" style="margin-bottom:12px"></canvas><div class="row">${total&&wo.sets.length?'<button class="sec" id="woFit">Export .fit</button>':''}<button id="woDone">Done</button></div><p class="hint" id="fitMsg"></p>`;
+  if($('woFit')){const entry=logs[0]; $('woFit').onclick=()=>exportFit(entry,$('woFit'))}
   requestAnimationFrame(()=>drawHeat($('woHm'),loadOf([{ex:exr,r:total}])));
   $('woDone').onclick=()=>{wo=null;cs=null;go('home')};
   wo.i=wo.plan.length;
 }
+
+// ---------- FIT export: Activity file, sport training / strength_training, one set message per set + rests ----------
+// Garmin's official FIT JavaScript SDK (encoder), loaded only when exporting. Proprietary licence: use, don't redistribute.
+const FITSDK="https://cdn.jsdelivr.net/npm/@garmin/fitsdk@21.222.0/src/index.js";
+function buildFit({Encoder,Profile},entry){
+  const M=Profile.MesgNum, e=new Encoder(), D=ms=>new Date(ms);
+  const sets=[...entry.sets].sort((x,y)=>x.a-y.a), t0=Math.min(entry.t0||sets[0].a,sets[0].a), t1=Math.max(...sets.map(x=>x.b));
+  const local=ms=>Math.round(ms/1000)-631065600-new Date(ms).getTimezoneOffset()*60;   // FIT local time: s since 1989-12-31
+  const dev={manufacturer:'development',product:1,productName:'rep recorder'};
+  e.onMesg(M.FILE_ID,{type:'activity',...dev,timeCreated:D(t1),serialNumber:1});
+  e.onMesg(M.DEVICE_INFO,{deviceIndex:'creator',...dev,softwareVersion:+($('ver')?.firstChild?.textContent.match(/[\d.]+/)?.[0]||0),timestamp:D(t0)});
+  e.onMesg(M.EVENT,{timestamp:D(t0),event:'timer',eventType:'start'});
+  let k=0, prev=t0;
+  for(const st of sets){
+    if(st.a-prev>=1000) e.onMesg(M.SET,{timestamp:D(st.a),startTime:D(prev),duration:(st.a-prev)/1000,setType:'rest',messageIndex:k++});
+    const cat=EXK[st.e]?.fit??65534;
+    e.onMesg(M.SET,{timestamp:D(st.b),startTime:D(st.a),duration:Math.max(1,st.b-st.a)/1000,repetitions:st.r,setType:'active',category:[cat],messageIndex:k++});
+    prev=st.b;
+  }
+  e.onMesg(M.EVENT,{timestamp:D(t1),event:'timer',eventType:'stopAll'});
+  const T=(t1-t0)/1000, base={startTime:D(t0),timestamp:D(t1),totalElapsedTime:T,totalTimerTime:T,sport:'training',subSport:'strengthTraining'};
+  e.onMesg(M.LAP,{...base,event:'lap',eventType:'stop',lapTrigger:'sessionEnd',messageIndex:0});
+  e.onMesg(M.SESSION,{...base,event:'session',eventType:'stop',trigger:'activityEnd',firstLapIndex:0,numLaps:1,messageIndex:0});
+  e.onMesg(M.ACTIVITY,{timestamp:D(t1),totalTimerTime:T,numSessions:1,type:'manual',event:'activity',eventType:'stop',localTimestamp:local(t1)});
+  return e.close();
+}
+let fitSdk=null;
+async function exportFit(entry,btn){
+  const say2=t=>{const m=$('fitMsg'); if(m&&btn?.id==='woFit') m.textContent=t; else if(btn) alertTo(btn,t)};
+  try{
+    if(!entry?.sets?.length) throw new Error('no set timing in this entry');
+    fitSdk=fitSdk||await import(FITSDK);
+    const bytes=buildFit(fitSdk,entry), d=new Date(entry.sets[0].a);
+    const name=`rep-recorder-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}.fit`;
+    const file=new File([bytes],name,{type:'application/octet-stream'});
+    if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(err){if(err.name==='AbortError')return}}
+    const a=document.createElement('a'); a.href=URL.createObjectURL(file); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000); say2('Saved '+name);
+  }catch(err){say2('Export failed: '+err.message)}
+}
+$('log').onclick=ev=>{const b=ev.target.closest('button[data-fit]'); if(b) exportFit(logs[+b.dataset.fit],b)};
 
 // ---------- heatmap: exercise type -> muscle weights x reps, drawn as LED dots on a front/back body ----------
 const mvEx=m=>m?(m.ex||exFromName(m.name)||'other'):'other';
@@ -1155,7 +1207,7 @@ function renderHome(){
   $('woList').innerHTML=wos.length?wos.map(w=>`<div class="wo"><div class="nm">${esc(w.name)}<small>${+w.rounds} sets · ${w.steps.map(s=>`${+s.reps} ${esc(mvName(s.mv)||'missing')}`).join(', ')} · rest ${mmss(+w.restEx)} / ${mmss(+w.restSet)} between sets</small></div>
     <div class="acts"><button data-w="go" data-id="${+w.id}">Start</button><button class="txt" data-w="edit" data-id="${+w.id}">Edit</button><button class="txt" data-w="del" data-id="${+w.id}">Delete</button></div></div>`).join('')
     :'<p class="empty">No workouts yet. Combine your movements into sets.</p>';
-  $('log').innerHTML=logs.length?logs.map(l=>`<li><span><b>${+l.r}</b> ${esc(l.n)}${l.x?`<br><small style="color:var(--dim)">${esc(l.x)}</small>`:''}</span><span>${esc(new Date(l.d).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</span></li>`).join(''):'<li><span>No sets logged yet</span><span></span></li>';
+  $('log').innerHTML=logs.length?logs.slice(0,50).map((l,i)=>`<li><span><b>${+l.r}</b> ${esc(l.n)}${l.x?`<br><small style="color:var(--dim)">${esc(l.x)}</small>`:''}</span><span>${esc(new Date(l.d).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}${l.sets?.length?`<br><button class="txt fit" data-fit="${i}">.fit ↓</button>`:''}</span></li>`).join(''):'<li><span>No sets logged yet</span><span></span></li>';
 }
 $('woList').onclick=ev=>{
   const b=ev.target.closest('button[data-w]'); if(!b) return; const id=+b.dataset.id, w=wos.find(x=>x.id===id); if(!w) return;

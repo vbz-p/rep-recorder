@@ -4,14 +4,14 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.15, Nov 2026)
+## Status (fw 0.16, Nov 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
 ## Rules for working in this repo
 - Bump the version in the header (`<span id="ver">fw X.Y<br>dd.mm.yy hh:mm</span>`) on EVERY push, so the owner can see what's deployed.
 - Everything stays in `index.html` until the native rewrite. No build step, no frameworks.
-- CDN-only dependencies (pinned): MediaPipe tasks-vision 0.10.14, three 0.160.0 (via importmap), Google Fonts IBM Plex Mono + Doto.
+- CDN-only dependencies (pinned): MediaPipe tasks-vision 0.10.14, three 0.160.0 (via importmap), Garmin `@garmin/fitsdk` 21.222.0 (jsDelivr, imported lazily on export), Google Fonts IBM Plex Mono + Doto.
 - Test headless before pushing (see Testing). Camera, models and fonts are stubbed there, so say clearly what was NOT tested on a device.
 - Data lives in localStorage: `rr3_mv` (movements), `rr3_wo` (workouts), `rr3_log` (log). Bump the key prefix on breaking format changes.
 
@@ -69,9 +69,9 @@ home (library entry, workouts, log) · lib (tile grid, search >6, action sheet) 
 
 ### Exercise type (fw 0.14)
 - `EX` table: key, label, FIT `exercise_category` number, primary/secondary muscle groups. `exMuscles(k)` gives weights (primary 1.0, secondary 0.4) for the heatmap.
-- Suggestion on the review screen: name keywords first (`EXNAME`, most specific first), else dominant joints over the trimmed rep (`exFromJoints`: ranges of the 20 features, torso tilt, wrist height, hip L/R asymmetry, image hip travel for pull-up vs press). The user confirms or changes it in a select; saved as `m.ex`. Old movements show "untagged" until edited.
+- Suggestion on the review screen: name keywords first (`EXNAME`, most specific first), else dominant joints over the trimmed rep (`exFromJoints`: ranges of the 20 features, torso tilt, wrist height, hip L/R asymmetry, image hip travel for pull-up vs press, thigh angle to gravity `thighVert` for deadlift vs sit-up). The user confirms or changes it in a select; saved as `m.ex`. Old movements show "untagged" until edited.
 - Logs carry `ex:{type:reps}` for the heatmap.
-- Synthetic tests: 12/12 movements at full range, 9/12 at 60 % range (lunge, swing, jacks get confused). Sit-up vs deadlift can't be told apart from features alone; names usually cover it. Not tested on real recordings.
+- Synthetic tests: 12/12 movements at full range, 9/12 at 60 % range (lunge, swing, jacks get confused). Sit-up vs deadlift: fixed in fw 0.16 with the thigh cue (14/14 incl. two sit-up variants). Not tested on real recordings.
 - The Strava exercise list was NOT checked (developers.strava.com was unreachable from the build container); the mapping is to FIT categories only.
 
 ### Heatmap (fw 0.15)
@@ -80,6 +80,13 @@ home (library entry, workouts, log) · lib (tile grid, search >6, action sheet) 
 - Home card: session (latest log entry) / 7 days / 30 days, top 3 muscles, untagged reps, "not trained in 7 days". The workout summary shows the session map.
 - Log entries without `ex`: single sets are guessed from the movement or name; old workout entries count as nothing. The log keeps 500 entries (was 100).
 - Load is relative, not absolute: one rep of curls lights the biceps as bright as 100 reps would.
+
+### FIT export (fw 0.16)
+- Garmin's official FIT JS SDK encoder (`buildFit`). Proprietary licence: allows use in our software, forbids redistribution, so it's loaded from jsDelivr, not vendored.
+- Messages: file_id (manufacturer development, product name "rep recorder"), device_info (creator), timer start, `set` per set (active: start_time, duration, repetitions, category[]; rest: gaps ≥1 s), timer stopAll, lap, session (sport training, sub_sport strength_training), activity (manual, local timestamp).
+- Log entries carry `t0` and `sets:[{n, e: exercise type, r, a: start ms, b: end ms}]` (fw 0.16+; older entries can't be exported). Workout sets start when the countdown ends (or on the first tap if +1/next came during the countdown).
+- Export buttons: workout summary and the log list (last 50 entries shown). iOS share sheet if `navigator.canShare` files, else a download.
+- Verified: decodes cleanly with Garmin's Decoder (integrity, no errors, all fields round-trip). NOT verified: Strava/COROS upload acceptance, the jsDelivr load on a device, whether Strava needs `category_subtype` (exercise name) or `record` messages.
 
 ### Workouts
 - Data: `{name, steps:[{mv, reps}], rounds, restEx, restSet}`.
@@ -104,7 +111,7 @@ home (library entry, workouts, log) · lib (tile grid, search >6, action sheet) 
 ## Next in the prototype (in order)
 1. ~~**Exercise-type tag per movement.**~~ Done in fw 0.14, except the check against Strava's list. Auto-suggest from the name and the dominant joints; the user confirms. Map to FIT `exercise_category` and Strava's supported exercise list (developers.strava.com/docs/uploads).
 2. ~~**Heatmap.**~~ Done in fw 0.15. Exercise type → muscle-group weights (primary 1.0, secondary 0.3–0.5) × reps. Front/back body map in the LED-dot style. Session, week and month views, plus "not trained in 7 days".
-3. **FIT export.** An Activity file with sport training / sub_sport strength_training, plus `set` messages (active/rest, repetitions, category, duration, start_time), session, lap and activity. Prefer Garmin's official FIT JavaScript SDK if its encoder suits; verify that before hand-rolling one. Test by uploading manually to strava.com/upload and to COROS Training Hub (t.coros.com, desktop only: .fit/.tcx, Strength supported).
+3. ~~**FIT export.**~~ Built in fw 0.16; manual upload tests to Strava and COROS still pending. An Activity file with sport training / sub_sport strength_training, plus `set` messages (active/rest, repetitions, category, duration, start_time), session, lap and activity. Prefer Garmin's official FIT JavaScript SDK if its encoder suits; verify that before hand-rolling one. Test by uploading manually to strava.com/upload and to COROS Training Hub (t.coros.com, desktop only: .fit/.tcx, Strength supported).
 
 ## Native app plan
 - **Stack:** Swift/SwiftUI, MediaPipe Pose iOS SDK (same models), port the feature/DTW/template code 1:1. Keep the web prototype as the algorithm sandbox.
