@@ -141,12 +141,17 @@ ul li span:last-child{color:var(--dim);white-space:nowrap;font-size:11px}
 .plan li.ok{color:var(--ink)}.plan li.ok span:last-child::after{content:" ✓";color:var(--gr)}
 .plan .set{font-weight:700;color:var(--ink);border-bottom:0;padding:12px 0 2px;font-size:11px}
 .sum{font:900 96px/.9 var(--dot);color:var(--or)}
+/* heatmap */
+.seg{display:flex;gap:6px;margin-bottom:10px}.seg button{flex:1;min-height:34px;padding:0 10px;font-size:12px}
+.seg button[aria-pressed=false]{background:var(--key);color:var(--ink);box-shadow:0 3px 0 var(--line),inset 0 0 0 1px #0000000f}
+canvas.hm{width:100%;aspect-ratio:1.15;display:block;background:var(--lcd);border-radius:8px}
+.hmTxt{font-size:12px;margin:8px 0 0;color:var(--dim)}.hmTxt b{color:var(--ink);font-weight:600}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
-<header class="top"><div class="badge"><i></i>rr-1</div><h1>rep recorder</h1><span id="ver">fw 0.14<br>29.11.26 08:38</span></header>
+<header class="top"><div class="badge"><i></i>rr-1</div><h1>rep recorder</h1><span id="ver">fw 0.15<br>30.11.26 19:36</span></header>
 
 <div class="stage" id="camStage" hidden>
   <video id="vid" playsinline muted></video>
@@ -168,6 +173,12 @@ ul li span:last-child{color:var(--dim);white-space:nowrap;font-size:11px}
     <h2>Workouts</h2>
     <div id="woList"></div>
     <button class="sec" id="newWo">+ Build a workout</button>
+  </div>
+  <div class="card">
+    <h2>Heatmap</h2>
+    <div class="seg" id="hmSeg"><button data-v="session">session</button><button data-v="week">7 days</button><button data-v="month">30 days</button></div>
+    <canvas class="hm" id="hm" aria-label="Muscle heatmap"></canvas>
+    <p class="hmTxt" id="hmTxt"></p>
   </div>
   <div class="card"><h2>Log</h2><ul id="log"></ul></div>
 </section>
@@ -929,7 +940,7 @@ $('cntGo').onclick=()=>{
 };
 function stopCount(){
   if(cdTimer){clearInterval(cdTimer);cdTimer=null} $('big').textContent='';
-  if(cs.reps){logs.unshift({n:cs.m.name,r:cs.reps,d:new Date().toISOString(),ex:{[cs.m.ex||'other']:cs.reps}});logs=logs.slice(0,100);save('rr3_log',logs)}
+  if(cs.reps){logs.unshift({n:cs.m.name,r:cs.reps,d:new Date().toISOString(),ex:{[mvEx(cs.m)]:cs.reps}});logs=logs.slice(0,500);save('rr3_log',logs)}
   msg(cs.reps?`Logged ${cs.reps} reps`:'Stopped');
   cs.phase='ready'; cs.reps=0; cs.prog=0; setRing(0); $('cnum').textContent=0; $('cntGo').textContent='Start'; $('cntGo').className='';
 }
@@ -1038,14 +1049,77 @@ function finishWorkout(early){
   const total=wo.got.reduce((a,b)=>a+b,0), mins=Math.max(1,Math.round((Date.now()-wo.t0)/60000));
   const per={}; wo.plan.forEach((it,i)=>{if(i<wo.i)per[mvName(it.mv)]=(per[mvName(it.mv)]||0)+wo.got[i]});
   const detail=Object.entries(per).map(([n,r])=>`${r} ${n}`).join(' · ');
-  const exr={}; wo.plan.forEach((it,i)=>{if(i<wo.i&&wo.got[i]){const k=mvs.find(m=>m.id===it.mv)?.ex||'other';exr[k]=(exr[k]||0)+wo.got[i]}});
-  if(total){logs.unshift({n:wo.w.name,r:total,d:new Date().toISOString(),x:`${detail} · ${mins} min`,ex:exr});logs=logs.slice(0,100);save('rr3_log',logs)}
+  const exr={}; wo.plan.forEach((it,i)=>{if(i<wo.i&&wo.got[i]){const k=mvEx(mvs.find(m=>m.id===it.mv));exr[k]=(exr[k]||0)+wo.got[i]}});
+  if(total){logs.unshift({n:wo.w.name,r:total,d:new Date().toISOString(),x:`${detail} · ${mins} min`,ex:exr});logs=logs.slice(0,500);save('rr3_log',logs)}
   say(early?'Workout ended':'Workout complete. Well done'); msg(early?'Workout ended':'Workout complete');
   $('woCtl').hidden=$('woTip').hidden=true;
-  $('woBody').innerHTML=`<div class="sum">${total}</div><p class="hint" style="margin:4px 0 12px">reps in ${mins} min${early?' (ended early)':''}</p><p style="margin:0 0 12px">${esc(detail)}</p><button id="woDone" style="width:100%">Done</button>`;
+  $('woBody').innerHTML=`<div class="sum">${total}</div><p class="hint" style="margin:4px 0 12px">reps in ${mins} min${early?' (ended early)':''}</p><p style="margin:0 0 12px">${esc(detail)}</p><canvas class="hm" id="woHm" style="margin-bottom:12px"></canvas><button id="woDone" style="width:100%">Done</button>`;
+  requestAnimationFrame(()=>drawHeat($('woHm'),loadOf([{ex:exr,r:total}])));
   $('woDone').onclick=()=>{wo=null;cs=null;go('home')};
   wo.i=wo.plan.length;
 }
+
+// ---------- heatmap: exercise type -> muscle weights x reps, drawn as LED dots on a front/back body ----------
+const mvEx=m=>m?(m.ex||exFromName(m.name)||'other'):'other';
+const MNAME={upperback:'upper back',lowerback:'lower back',hipflexors:'hip flexors'}, mName=k=>MNAME[k]||k;
+const MUSCLES=['chest','shoulders','biceps','triceps','forearms','traps','upperback','lowerback','abs','obliques','hipflexors','glutes','quads','adductors','hamstrings','calves'];
+// body in units: x -25..25 (+x = figure's right side of the drawing), y 0 (top of head) .. 100 (feet).
+// [muscle or '' for skin, shape e|r, cx|x0, cy|y0, rx|x1, ry|y1, mirrored]; first match wins
+const SKIN=[['','e',0,6,5,6],['','r',-2.5,11,2.5,16],['','r',-8.5,15,8.5,46],['','e',17.5,50,2.2,3,1],['','e',6,72,3.5,2.5,1],['','e',6.5,96,2.8,2,1],['','e',6,59,5,12,1],['','e',6,83,3.3,9,1]];
+const HM={
+  front:[['traps','e',5,14,3.5,2,1],['shoulders','e',12,19,4.5,4.5,1],['chest','e',5.5,21,6,4.5,1],['biceps','e',14.5,29,3,6,1],['forearms','e',16.5,41,2.8,7,1],
+    ['abs','r',-3.5,26,3.5,44],['obliques','r',3.5,27,8.5,42,1],['hipflexors','e',5,47,3.5,3,1],['adductors','e',2.2,56,2,6,1],['quads','e',6.5,60,4.5,10,1],['calves','e',6,83,2.6,8,1]],
+  back:[['traps','e',0,18,8,5],['shoulders','e',12,19,4.5,4.5,1],['triceps','e',14.5,29,3,6,1],['forearms','e',16.5,41,2.8,7,1],['upperback','e',5.5,29,5,7,1],
+    ['lowerback','r',-4,36,4,44],['glutes','e',4.5,49,5,5,1],['hamstrings','e',6,63,4.5,9,1],['calves','e',6,81,3.5,7,1]]};
+function inShape([,t,a,b,c,d,mir],x,y){
+  for(const sx of mir?[1,-1]:[1]){const X=x*sx; if(t==='e'?((X-a)/c)**2+((y-b)/d)**2<=1:(X>=a&&X<=c&&y>=b&&y<=d)) return true} return false;
+}
+const HMCOLS=25, HMROWS=50, HMDOTS={};
+for(const v of ['front','back']){ // precompute which muscle each dot belongs to (null = outside the body)
+  HMDOTS[v]=[]; for(let r=0;r<HMROWS;r++) for(let c=0;c<HMCOLS;c++){const x=(c-(HMCOLS-1)/2)*2, y=r*2+1;
+    const hit=HM[v].find(s=>inShape(s,x,y)); HMDOTS[v].push(hit?hit[0]:SKIN.some(s=>inShape(s,x,y))?'':null)}
+}
+// reps per exercise type of a log entry (older entries: guess from the movement or the name)
+function exOfLog(l){
+  if(l.ex) return l.ex; if(l.x) return {};
+  const k=mvEx(mvs.find(m=>m.name===l.n)||{name:l.n}); return {[k]:l.r};
+}
+function loadOf(entries){
+  const load={}; let tagged=0, untagged=0;
+  for(const l of entries) for(const [k,r] of Object.entries(exOfLog(l))){
+    const w=exMuscles(k); if(!Object.keys(w).length){untagged+=r;continue} tagged+=r;
+    for(const [m,x] of Object.entries(w)) load[m]=(load[m]||0)+x*r;
+  }
+  return {load,tagged,untagged};
+}
+function drawHeat(c,{load}){
+  const W=c.clientWidth,H=c.clientHeight,d=devicePixelRatio||1; if(!W) return;
+  c.width=Math.round(W*d); c.height=Math.round(H*d); const x=c.getContext('2d'); x.setTransform(d,0,0,d,0,0); x.clearRect(0,0,W,H);
+  const mx=Math.max(0,...Object.values(load)), st=Math.min((W/2-14)/HMCOLS,(H-28)/HMROWS), rd=st*0.36;
+  ['front','back'].forEach((v,i)=>{
+    const ox=W/4+i*W/2-(HMCOLS-1)*st/2, oy=8;
+    HMDOTS[v].forEach((m,j)=>{ if(m===null) return;
+      const lv=m&&mx?Math.ceil((load[m]||0)/mx*5):0;   // 0..5, like an LED with five brightness steps
+      x.fillStyle=lv?`rgba(255,90,31,${0.25+lv*0.15})`:m?'#2c2c2a':'#1f1f1d';
+      x.beginPath(); x.arc(ox+(j%HMCOLS)*st,oy+Math.floor(j/HMCOLS)*st,lv===5?rd*1.15:rd,0,7); x.fill();
+    });
+    x.fillStyle='#ffffff80'; x.font='500 10px "IBM Plex Mono",monospace'; x.textAlign='center'; x.fillText(v,W/4+i*W/2,H-6);
+  });
+}
+let hmView='week';
+function renderHeat(){
+  document.querySelectorAll('#hmSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===hmView));
+  const now=Date.now(), since=days=>logs.filter(l=>now-new Date(l.d)<days*864e5);
+  const sel=hmView==='session'?logs.slice(0,1):since(hmView==='week'?7:30), L=loadOf(sel);
+  drawHeat($('hm'),L);
+  const top=Object.entries(L.load).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([m])=>mName(m));
+  const wk=loadOf(since(7)).load, cold=MUSCLES.filter(m=>!wk[m]).map(mName);
+  const what=hmView==='session'?(sel[0]?`last session (${esc(sel[0].n)})`:'last session'):hmView==='week'?'last 7 days':'last 30 days';
+  $('hmTxt').innerHTML=!logs.length?'Log a set to see which muscles you trained.':
+    `${what}: <b>${L.tagged}</b> reps${top.length?` · most: <b>${top.map(esc).join(', ')}</b>`:''}${L.untagged?` · ${L.untagged} reps untagged`:''}`+
+    (cold.length?`<br>not trained in 7 days: ${cold.map(esc).join(', ')}`:'<br>every muscle group trained in the last 7 days');
+}
+$('hmSeg').onclick=ev=>{const b=ev.target.closest('button[data-v]');if(!b)return;hmView=b.dataset.v;renderHeat()};
 
 // ---------- home ----------
 // chronophotograph thumbnail: the rep's poses stacked as one exposure, three-quarter view
@@ -1077,7 +1151,7 @@ function renderHome(){
   const recent=mvs.slice(-4).reverse();
   $('libPv').innerHTML=recent.length?recent.map(m=>`<canvas data-th="${+m.id}"></canvas>`).join(''):'<em>+</em>';
   $('libN').textContent=mvs.length?`${mvs.length} movement${mvs.length===1?'':'s'}`:'record your first movement';
-  drawThumbs();
+  drawThumbs(); requestAnimationFrame(renderHeat);
   $('woList').innerHTML=wos.length?wos.map(w=>`<div class="wo"><div class="nm">${esc(w.name)}<small>${+w.rounds} sets · ${w.steps.map(s=>`${+s.reps} ${esc(mvName(s.mv)||'missing')}`).join(', ')} · rest ${mmss(+w.restEx)} / ${mmss(+w.restSet)} between sets</small></div>
     <div class="acts"><button data-w="go" data-id="${+w.id}">Start</button><button class="txt" data-w="edit" data-id="${+w.id}">Edit</button><button class="txt" data-w="del" data-id="${+w.id}">Delete</button></div></div>`).join('')
     :'<p class="empty">No workouts yet. Combine your movements into sets.</p>';
