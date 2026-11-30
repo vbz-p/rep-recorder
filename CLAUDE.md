@@ -4,21 +4,33 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.16, Nov 2026)
+## Status (fw 0.17, Dec 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
 ## Rules for working in this repo
 - Bump the version in the header (`<span id="ver">fw X.Y<br>dd.mm.yy hh:mm</span>`) on EVERY push, so the owner can see what's deployed.
 - Everything stays in `index.html` until the native rewrite. No build step, no frameworks.
-- CDN-only dependencies (pinned): MediaPipe tasks-vision 0.10.14, three 0.160.0 (via importmap), Garmin `@garmin/fitsdk` 21.222.0 (jsDelivr, imported lazily on export), Google Fonts IBM Plex Mono + Doto.
+- CDN-only dependencies (pinned): MediaPipe tasks-vision 0.10.14, three 0.160.0 (via importmap), Garmin `@garmin/fitsdk` 21.222.0 (jsDelivr, imported lazily on export), Google Fonts Archivo + DM Mono.
 - Test headless before pushing (see Testing). Camera, models and fonts are stubbed there, so say clearly what was NOT tested on a device.
-- Data lives in localStorage: `rr3_mv` (movements), `rr3_wo` (workouts), `rr3_log` (log). Bump the key prefix on breaking format changes.
+- Data lives in localStorage: `rr3_mv` (movements), `rr3_wo` (workouts), `rr4_ses` (sessions; migrated once from the old `rr3_log`, which is left untouched). Bump the key prefix on breaking format changes.
 
 ## How the prototype works
 
-### Screens
-home (library entry, workouts, log) · lib (tile grid, search >6, action sheet) · rec · rev (review/trim) · cnt (count) · wb (workout builder) · wo (workout runner).
+### Screens (fw 0.17 structure, agreed with the owner)
+- Tabs (bottom bar): **train** (dashboard) · **lib** (Movements | Workouts) · **hist** (heatmap + sessions by week).
+- Full screens: rec (teach) · rev (review/trim + name + type) · run (full-screen camera runner) · sum (session summary/detail) · wb (workout builder).
+- Train dashboard: week strip (Mon–Sun, dot per trained day, today ringed), next-workout hero (rotation: the workout done least recently; lists movements, Start), last-7-days card (mini heatmap, sessions, reps, the muscle not trained longest), quick start (other workouts, count a movement, teach).
+- One runner for everything: a workout is a plan of items; counting one movement is a one-item plan with no target ("free count"). Every run ends in the same session summary: dot-matrix total, heatmap, sets with −/+ to fix miscounts afterwards, .fit export, delete.
+- Sessions: `{id, n, wid, t0, t1, sets:[{mv, n, e, r, tgt, a, b}]}`. Workouts store `last` (for rotation).
+- The sensitivity slider and the voice checkbox are gone from the UI: threshold = `m.thr ?? 0.4` (phase 2 sets it from a "try it" test), voice always on.
+
+### Phase 2 (agreed, not built yet)
+- Far/near: far (whole body small in frame) = count only, voice and auto; near (face large, legs out of frame, or no pose >1 s) = controls slide up; ~0.5 s hysteresis; controls always at the end. No gestures.
+- Rest: the next movement's recorded rep loops as a dot-matrix figure.
+- Encouragement easter egg: a rep ≥1.4× slower than the set's earlier reps, or progress that stalls halfway → "Push!" / "You can do it" / "Just N more!" (max once per rep). Needs tuning on device.
+- Unlimited mode: open-ended set, ends after ~5 s without a rep or when you walk up; personal best per movement.
+- Teach wizard: setup → T-pose/record → check (3D + trim; the owner uses these, keep them) → name + type → "try it: do 3 reps" (also sets the threshold).
 
 ### Pose
 - MediaPipe Pose Landmarker. LIVE uses `lite` on getUserMedia at rAF rate. OFFLINE uses `heavy` (fallback `full`) on the recorded video.
@@ -70,37 +82,42 @@ home (library entry, workouts, log) · lib (tile grid, search >6, action sheet) 
 ### Exercise type (fw 0.14)
 - `EX` table: key, label, FIT `exercise_category` number, primary/secondary muscle groups. `exMuscles(k)` gives weights (primary 1.0, secondary 0.4) for the heatmap.
 - Suggestion on the review screen: name keywords first (`EXNAME`, most specific first), else dominant joints over the trimmed rep (`exFromJoints`: ranges of the 20 features, torso tilt, wrist height, hip L/R asymmetry, image hip travel for pull-up vs press, thigh angle to gravity `thighVert` for deadlift vs sit-up). The user confirms or changes it in a select; saved as `m.ex`. Old movements show "untagged" until edited.
-- Logs carry `ex:{type:reps}` for the heatmap.
+- Each session set carries its exercise type `e` for the heatmap and FIT.
 - Synthetic tests: 12/12 movements at full range, 9/12 at 60 % range (lunge, swing, jacks get confused). Sit-up vs deadlift: fixed in fw 0.16 with the thigh cue (14/14 incl. two sit-up variants). Not tested on real recordings.
 - The Strava exercise list was NOT checked (developers.strava.com was unreachable from the build container); the mapping is to FIT categories only.
 
 ### Heatmap (fw 0.15)
-- 16 muscle groups (`MUSCLES`). Load = Σ reps × `exMuscles` weight (primary 1.0, secondary 0.4) over log entries.
+- 16 muscle groups (`MUSCLES`). Load = Σ reps × `exMuscles` weight (primary 1.0, secondary 0.4) over session sets.
 - Body = a 25×50 dot grid per view (front/back), regions as ellipses/rects in `HM` + `SKIN` (first match wins, mirrored). Brightness = 5 LED steps relative to the busiest muscle in the view.
-- Home card: session (latest log entry) / 7 days / 30 days, top 3 muscles, untagged reps, "not trained in 7 days". The workout summary shows the session map.
-- Log entries without `ex`: single sets are guessed from the movement or name; old workout entries count as nothing. The log keeps 500 entries (was 100).
+- History tab: last session / 7 days / 30 days, top 3 muscles, untagged reps, "not trained in 7 days". The dashboard and every session summary show a map too.
+- Migrated old log entries: workout entries without per-type detail count as `other` (no muscles). Sessions keep the latest 1000.
 - Load is relative, not absolute: one rep of curls lights the biceps as bright as 100 reps would.
 
 ### FIT export (fw 0.16)
 - Garmin's official FIT JS SDK encoder (`buildFit`). Proprietary licence: allows use in our software, forbids redistribution, so it's loaded from jsDelivr, not vendored.
 - Messages: file_id (manufacturer development, product name "rep recorder"), device_info (creator), timer start, `set` per set (active: start_time, duration, repetitions, category[]; rest: gaps ≥1 s), timer stopAll, lap, session (sport training, sub_sport strength_training), activity (manual, local timestamp).
-- Log entries carry `t0` and `sets:[{n, e: exercise type, r, a: start ms, b: end ms}]` (fw 0.16+; older entries can't be exported). Workout sets start when the countdown ends (or on the first tap if +1/next came during the countdown).
-- Export buttons: workout summary and the log list (last 50 entries shown). iOS share sheet if `navigator.canShare` files, else a download.
+- Sessions carry `t0` and `sets` with `a`/`b` (start/end ms); entries from before fw 0.16 can't be exported. Workout sets start when the countdown ends (or on the first tap if +1/next came during the countdown).
+- Export button: on every session summary (sessions with set timing only). iOS share sheet if `navigator.canShare` files, else a download.
 - Verified: decodes cleanly with Garmin's Decoder (integrity, no errors, all fields round-trip). NOT verified: Strava/COROS upload acceptance, the jsDelivr load on a device, whether Strava needs `category_subtype` (exercise name) or `record` messages.
 
 ### Workouts
 - Data: `{name, steps:[{mv, reps}], rounds, restEx, restSet}`.
 - The runner expands this into a plan, counts each item to its target, shows rest overlays with the next item, offers −1/+1/next/end, and logs totals and per-movement detail.
 
-### Design (current)
-- Hardware-instrument look: warm grey body, black inset displays, raised round keys, a 24-segment LED rep meter, dot-matrix numbers (Doto), lowercase IBM Plex Mono.
-- Colour-coded limbs: arms blue `#2f6bff`, legs green `#1fbf6b`, core and head orange `#ff5a1f`.
-- It's inspired by teenage engineering. For a commercial product, develop an own design language rather than mimicking their trade dress.
+### Design (fw 0.17: "Lab, tinted + dots", chosen by the owner from canvas explorations)
+- Ground: near-neutral cool grey `#ECEDEF` with a faint 12 px dot grid (`#CDD0D5`). White rounded cards (20 px; rows 16 px), pill buttons.
+- Ink `#0B0B0C` for text and the dark "stage" (camera screens, next-workout block). Cobalt `#2B4BFF` is the one action colour. Dim text `#555B66`, lines `#DDE1E8`.
+- Type: Archivo (sentence case) for text; DM Mono uppercase micro-labels. Numbers that matter (counts, timers, totals) are drawn as 5×7 dots (`dotText`), not set in a font.
+- Dot language: counts, timers, heatmap, figures and the week strip are dots. Round = dots; boxes are rounded cards.
+- Heatmap ramp: `#CDD1D8` (untrained) → `#C9D1FF` … `#2B4BFF`; body skin dots `#E3E5E9`.
+- Skeleton colours: arms `#7C90FF`, legs white, torso/head `#C9D1FF`, nose and 3D joints cobalt.
+- Training screens are dark and full-bleed, with big elements only; planning screens are light.
+- The old teenage-engineering-inspired look (warm grey, orange, Doto) is retired.
 
 ### Testing
 - `python3 -m http.server` + Playwright + `/usr/bin/google-chrome --use-fake-device-for-media-stream`.
-- Stub the CDN modules: tasks-vision gets a fake `detectForVideo`; three and OrbitControls get empty classes.
-- Seed localStorage with synthetic movements. Click through the flows, screenshot, and assert there are no page errors.
+- Stub the CDN modules: tasks-vision gets a fake `detectForVideo`; three and OrbitControls get Proxy stubs; route the FIT SDK URL to a local `npm pack @garmin/fitsdk` copy.
+- Seed localStorage with synthetic movements, workouts and an old-format `rr3_log` (tests the migration). Click through the flows (tabs, workout run with +1 taps, free count, summary edit, export, builder, teach, review), screenshot, and assert there are no page errors.
 - Algorithm tests: extract functions from the page with regex into a Node `.mjs` and feed synthetic squats (constant bone lengths, tilt, noise) and rep streams.
 
 ### Known weak spots
