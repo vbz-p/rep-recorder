@@ -4,11 +4,12 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.20, Dec 2026)
+## Status (fw 0.21, Dec 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
 ## Rules for working in this repo
+- Never give an element an id that MediaPipe's Emscripten glue reads as a global (`dbg`, `out`, `err`, `print`, `Module`, …): element ids become `window` globals, and `id="dbg"` broke the model load on iPhone in fw 0.19–0.20 ("dbg is not a function"). Headless Chrome did not hit it.
 - Bump the version in the header (`<span id="ver">fw X.Y<br>dd.mm.yy hh:mm</span>`) on EVERY push, so the owner can see what's deployed.
 - Everything stays in `index.html` until the native rewrite. No build step, no frameworks.
 - CDN-only dependencies (pinned): MediaPipe tasks-vision 0.10.14, three 0.160.0 (via importmap), Garmin `@garmin/fitsdk` 21.222.0 (jsDelivr, imported lazily on export), Google Fonts Archivo + DM Mono.
