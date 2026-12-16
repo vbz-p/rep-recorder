@@ -134,6 +134,10 @@ video{display:none}
 #plus{left:0;right:0;top:28%;text-align:center;font:800 clamp(80px,26vw,140px)/1 var(--sans);color:#fff;opacity:0}
 #plus.show{animation:plus .7s ease-out}@keyframes plus{0%{opacity:1;transform:scale(.85)}100%{opacity:0;transform:translateY(-50px) scale(1.15)}}
 #big{inset:0;display:grid;place-items:center}
+#openLog{left:20px;right:20px;top:calc(max(20px,env(safe-area-inset-top)) + 64px);font:500 13px var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--sdim)}
+#dbg{z-index:3;left:12px;top:calc(max(20px,env(safe-area-inset-top)) + 90px);margin:0;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font:500 11px/1.45 var(--mono);white-space:pre}
+#runTop{pointer-events:auto}
+.sets select{font:700 16px var(--sans);min-height:36px;width:auto;max-width:100%;padding:0 30px 0 12px;margin:0 0 4px -2px;display:block}
 #msg{left:20px;right:20px;top:calc(max(20px,env(safe-area-inset-top)) + 40px);font:500 13px var(--sans);color:#fff}
 #msg:not(:empty){display:table;max-width:calc(100% - 40px);background:#000000a6;padding:5px 10px;border-radius:8px}
 .stage:not(.full) #msg{top:14px}
@@ -182,7 +186,7 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
 
 <!-- TRAIN -->
 <section data-screen="train" hidden>
-  <div class="head"><h1>Train</h1><span id="ver">fw 0.18<br>30.11.26 20:59</span></div>
+  <div class="head"><h1>Train</h1><span id="ver">fw 0.19<br>16.12.26 09:53</span></div>
   <div class="card week" id="week" aria-label="This week"></div>
   <div id="heroBox"></div>
   <button class="wk" id="wkCard" aria-label="Last 7 days of training, open history"><canvas id="wkHm"></canvas><span style="flex:1"><span class="lbl">Last 7 days</span><span class="st" id="wkSt"></span><p id="wkTxt"></p></span></button>
@@ -272,6 +276,8 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
   <div id="rest" hidden><span class="lbl">Rest</span><canvas id="restCv" role="img" aria-label="Rest time left"></canvas><div id="restNext"></div><canvas id="restFig" role="img" aria-label="Your recorded rep of the next movement, looping"></canvas></div>
   <div class="ov" id="big"><canvas id="bigCv"></canvas></div>
   <div class="ov" id="msg"></div>
+  <div class="ov" id="openLog" hidden></div>
+  <pre class="ov" id="dbg" hidden></pre>
   <div class="ov" id="cheer" aria-live="polite"></div>
   <div class="ov" id="farHint">Walk up to the phone for controls</div>
   <div id="runCtl" hidden><button class="ghost n" id="runMinus" aria-label="Remove one rep">−1</button><button class="ghost n" id="runPlus" aria-label="Add one rep">+1</button><button class="ghost grow" id="runNext">Next</button><button class="red n" id="runEnd">End</button></div>
@@ -377,6 +383,7 @@ function go(s){
   $('camStage').hidden=!(s==='rec'||s==='run'); $('camStage').classList.toggle('full',s==='run');
   $('recCard').hidden=s!=='rec'; $('revStage').hidden=s!=='rev';
   for(const id of ['runTop','cntBox','pbar','runCtl']) $(id).hidden=s!=='run';
+  $('openLog').hidden=!(s==='run'&&run?.open); if(s!=='run') $('dbg').hidden=true;
   $('rest').hidden=true; $('recDot').style.display='none'; clearCv($('bigCv')); if(s!=='run'&&s!=='rec') msg('');
   stopFig(); $('cheer').classList.remove('show'); if(s!=='run') $('camStage').classList.remove('far');
   $('tabs').hidden=!TABS.includes(s); document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===s?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
@@ -458,7 +465,7 @@ function loop(now){
     }
   }
   ctx.restore();
-  if(screen==='rec') recFrame(s,full); else {proxFrame(lm); cntFrame(s)}
+  if(screen==='rec') recFrame(s,full); else {proxFrame(lm); run?.open?openFrame(s):cntFrame(s)}
 }
 requestAnimationFrame(loop);
 
@@ -1044,24 +1051,26 @@ const sesReps=s=>s.sets.reduce((a,x)=>a+(+x.r||0),0);
 let wos=load('rr3_wo',[]), wb=null, run=null, restTimer=null, voice=true;
 const mmss=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 const mvName=id=>mvs.find(m=>m.id===id)?.name;
-function resetDTW(){cs.tr=cs.m.sides.map(sd=>({...sd,D:new Float64Array(N).fill(Infinity),L:new Float64Array(N).fill(1),S:new Float64Array(N)}))}
+function resetDTW(){cs.tr=cs.m.sides.map(sd=>({...sd,D:new Float64Array(N).fill(Infinity),L:new Float64Array(N).fill(1),S:new Float64Array(N),X:new Float64Array(N)}))}
 // one step of open-begin DTW for one side; returns progress (0..1) and whether a full rep just matched
 function stepSide(tr,s,thr,Tm){
-  const T=tr.tpl,n=T.length,Dp=tr.D,Lp=tr.L,Sp=tr.S, D=new Float64Array(n), L=new Float64Array(n), S=new Float64Array(n), V=new Uint8Array(n);
+  const T=tr.tpl,n=T.length,Dp=tr.D,Lp=tr.L,Sp=tr.S,Xp=tr.X||new Float64Array(n), D=new Float64Array(n), L=new Float64Array(n), S=new Float64Array(n), X=new Float64Array(n), V=new Uint8Array(n);
   for(let j=0;j<n;j++){
     const c=wd(s.v,T[j],tr.w);
-    if(j===0){D[0]=c;L[0]=1;S[0]=s.t;continue}             // a rep may start at any frame
-    let bd=Infinity,bl=1,bs=0,bv=0;
+    if(j===0){D[0]=c;L[0]=1;S[0]=s.t;X[0]=c;continue}      // a rep may start at any frame
+    let bd=Infinity,bl=1,bs=0,bv=0,bx=0;
     // diagonal, stay (person slower than template), skip (person up to 2x faster; never twice in a row)
-    const cand=[[Dp[j-1],Lp[j-1],Sp[j-1],0],[Dp[j],Lp[j],Sp[j],0]]; if(!V[j-1]) cand.push([D[j-1],L[j-1],S[j-1],1]);
-    for(const [d,l,st,v] of cand) if((d+c)/(l+1)<(bd+c)/(bl+1)){bd=d;bl=l;bs=st;bv=v}
-    D[j]=bd+c; L[j]=bl+1; S[j]=bs; V[j]=bv;
+    const cand=[[Dp[j-1],Lp[j-1],Sp[j-1],0,Xp[j-1]],[Dp[j],Lp[j],Sp[j],0,Xp[j]],]; if(!V[j-1]) cand.push([D[j-1],L[j-1],S[j-1],1,X[j-1]]);
+    for(const [d,l,st,v,x] of cand) if((d+c)/(l+1)<(bd+c)/(bl+1)){bd=d;bl=l;bs=st;bv=v;bx=x}
+    D[j]=bd+c; L[j]=bl+1; S[j]=bs; V[j]=bv; X[j]=Math.max(bx,c);   // X = worst single frame on the path
   }
-  tr.D=D; tr.L=L; tr.S=S;
-  const score=j=>D[j]/L[j]/tr.s, dur=j=>s.t-S[j];
-  let prog=0;
-  for(let j=n-1;j>0;j--) if(score(j)<thr*1.6&&dur(j)>Tm*0.35*(j/(n-1))&&dur(j)<Tm*3){prog=j/(n-1);break}
-  return {prog,sc:score(n-1),done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3};
+  tr.D=D; tr.L=L; tr.S=S; tr.X=X;
+  const score=j=>D[j]/L[j]/tr.s, dur=j=>s.t-S[j], ok=j=>score(j)<thr*1.6&&dur(j)>Tm*0.35*(j/(n-1))&&dur(j)<Tm*3;
+  let prog=0, progX=0;
+  for(let j=n-1;j>0;j--) if(ok(j)){prog=j/(n-1);break}
+  // open sessions also need every frame of the path to fit (no long template "completing" on a partial match)
+  for(let j=n-1;j>0;j--) if(ok(j)&&X[j]/tr.s<thr*WORST){progX=j/(n-1);break}
+  return {prog,progX,sc:score(n-1),st:S[n-1],mx:X[n-1]/tr.s,done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3};
 }
 function setRing(p,done){const n=Math.round(Math.max(0,Math.min(1,p))*24);$('pbar').querySelectorAll('b').forEach((e,i)=>e.classList.toggle('on',i<n));$('pbar').classList.toggle('done',!!done)}
 const cntH=()=>Math.round(Math.min(200,innerHeight*0.25));
@@ -1099,6 +1108,91 @@ function cheerCheck({reps,target,durs,since,prog,peak}){
 let cheerT=0;
 function cheer(t){const el=$('cheer'); el.textContent=t; el.classList.add('show'); say(t); clearTimeout(cheerT); cheerT=setTimeout(()=>el.classList.remove('show'),1800)}
 
+// ---------- open session: every taught movement is watched at once; the best match gets the rep ----------
+// pure decision core (unit-tested in Node). T = template durations (ms); res[i] = {prog, done, st, ratio} per movement per frame,
+// ratio = end score / that movement's threshold, st = when the matched rep started.
+// - a new movement needs OPEN_LOCK reps in a row before it starts a set (the first one is counted too)
+// - nesting (a burpee contains a push-up): a shorter movement's rep is held while a longer one is mid-rep; if the longer one
+//   completes, it absorbs the held rep (and retracts any counted rep inside its span); otherwise the held rep is counted late
+// - more than OPEN_GAP without a rep closes the set; the next set needs locking in again
+const WORST=4, OPEN_LOCK=2, OPEN_GAP=20000, OPEN_IDLE=180000;
+function openInit(T,t){return {T,cur:null,sets:[],cand:null,held:[],recent:[],last:T.map(()=>-1e9),lastRep:t,lastAny:t}}
+function openStep(o,t,res){
+  const out={reset:new Set(),ev:[]}, T=o.T, inside=(e,a,b)=>e.a>=a-0.25*T[e.i]&&e.b<=b+150;
+  let best=-1; res.forEach((r,i)=>{if(r.done&&t-o.last[i]>T[i]*0.4&&(best<0||r.ratio<res[best].ratio))best=i});
+  if(best>=0){
+    const ev={i:best,a:res[best].st,b:t}; o.last[best]=t;
+    const by=res.map((r,j)=>j!==best&&T[j]>T[best]*1.3&&r.prog>=Math.max(0.15,0.8*T[best]/T[j])?j:-1).filter(j=>j>=0);
+    if(by.length){o.held.push({...ev,by,p:by.map(j=>res[j].prog),pt:t}); out.reset.add(best); out.ev.push({k:'hold',i:best})}
+    else{
+      // absorb shorter reps inside this one: held ones are dropped, counted ones are taken back
+      const n0=o.held.length; o.held=o.held.filter(h=>!(T[h.i]<T[best]&&inside(h,ev.a,ev.b))); if(o.held.length<n0) out.ev.push({k:'absorb',n:n0-o.held.length});
+      const gone=o.recent.filter(e=>e.i!==best&&T[e.i]<T[best]&&inside(e,ev.a,ev.b));
+      for(const e of gone){
+        const st=e.st; if(st.r>0){st.r--; out.ev.push({k:'retract',i:e.i})}
+        if(e.pc&&e.pc.i===best) o.cand=e.pc; // the retracted rep had interrupted this movement's lock-in
+        if(st.r<OPEN_LOCK&&o.sets.includes(st)){const last=o.sets.at(-1)===st; o.sets.splice(o.sets.indexOf(st),1); if(last&&o.cur===e.i) o.cur=null} // its lock-in is gone
+      }
+      o.recent=o.recent.filter(e=>!gone.includes(e)&&o.sets.includes(e.st));
+      if(o.cand&&o.cand.i!==best&&T[o.cand.i]<T[best]&&inside(o.cand,ev.a,ev.b)) o.cand=o.cand.prev||null; // it was part of this rep: restore what it displaced
+      commit(o,ev,out); for(let j=0;j<T.length;j++) if(T[j]<=T[best]*1.3) out.reset.add(j);
+    }
+  }
+  // release held reps whose longer rival gave up (progress fell) or ran out of time
+  for(const h of [...o.held]){h.by.forEach((j,k)=>{if(res[j].prog>h.p[k]+0.02){h.p[k]=res[j].prog;h.pt=t}});
+    if(h.by.every(j=>res[j].prog<0.1||t-h.b>T[j]*1.5)||t-h.pt>Math.max(...h.by.map(j=>T[j]))*0.3){o.held.splice(o.held.indexOf(h),1); commit(o,h,out)}}
+  if(o.cur!=null&&t-o.lastRep>OPEN_GAP){o.cur=null; out.ev.push({k:'close'})}
+  if(o.cand&&t-o.cand.b>T[o.cand.i]*2.5+2000) o.cand=null;
+  out.idle=o.sets.length>0&&t-o.lastAny>OPEN_IDLE;
+  return out;
+}
+// per movement: combine its sides; a rep counts only if its worst frame also fits
+function openRes(rs,thr){const d=rs.filter(r=>r.done&&r.mx<thr*WORST).sort((a,b)=>a.sc-b.sc)[0], sc=Math.min(...rs.map(r=>r.sc));
+  return {prog:Math.max(...rs.map(r=>r.progX)),done:!!d,st:d?d.st:0,ratio:(d?d.sc:sc)/thr}}
+function commit(o,ev,out){
+  o.lastAny=ev.b;
+  if(ev.i===o.cur){const st=o.sets.at(-1); st.r++; st.b=ev.b; o.lastRep=ev.b; o.recent.push({...ev,st,pc:o.cand}); o.cand=null; out.ev.push({k:'rep',i:ev.i,n:st.r})}
+  else if(o.cand&&o.cand.i===ev.i&&(o.cand.n+1)>=OPEN_LOCK){
+    o.sets.push({i:ev.i,r:o.cand.n+1,a:o.cand.a,b:ev.b}); o.cur=ev.i; o.lastRep=ev.b;
+    o.recent=[...o.recent,...[...o.cand.evs,ev].map(e=>({...e,st:o.sets.at(-1)}))]; o.cand=null; out.ev.push({k:'lock',i:ev.i,n:o.sets.at(-1).r});
+  }
+  else if(o.cand&&o.cand.i===ev.i){o.cand.n++; o.cand.b=ev.b; o.cand.evs.push(ev); out.ev.push({k:'cand',i:ev.i})}
+  else {o.cand={i:ev.i,a:ev.a,b:ev.b,n:1,evs:[ev],prev:o.cand&&{...o.cand,prev:null}}; out.ev.push({k:'cand',i:ev.i})}
+  if(o.recent.length>12) o.recent=o.recent.slice(-12);
+}
+
+let op=null; // live open session: {tr:[{m,thr,sides}], o: decision state, off: perf→epoch ms, dbg}
+function resetTr(x){x.sides=x.m.sides.map(sd=>({...sd,D:new Float64Array(N).fill(Infinity),L:new Float64Array(N).fill(1),S:new Float64Array(N),X:new Float64Array(N)}))}
+function startOpen(){if(mvs.some(m=>m.sides?.length)) startRun([{mv:null,reps:null,set:1}],'Open session',null,1,'open')}
+function beginOpen(cd){
+  const list=mvs.filter(m=>m.sides?.length);
+  op={tr:list.map(m=>({m,thr:m.thr??0.4})),dbg:op?.dbg||false,f:0,o:null}; op.tr.forEach(resetTr);
+  cs={m:null,phase:'cd',reps:0,lastRep:0,prog:0,target:null,durs:[],scores:[],peak:0,cheered:false};
+  setRing(0); drawCount(); $('cntBox').style.visibility='hidden'; $('runMinus').hidden=$('runPlus').hidden=false; $('runNext').hidden=true;
+  $('runName').textContent='Open session'; $('runSet').textContent=`${list.length} movement${list.length===1?'':'s'}`; $('openLog').textContent='';
+  msg('Do any movement you’ve taught. Two reps start a set'); say('Open session. Do any movement you have taught');
+  countdown(cd,()=>{if(!cs)return; $('cntBox').style.visibility=''; cs.phase='run'; op.o=openInit(list.map(m=>m.T),performance.now()); op.off=Date.now()-performance.now(); msg('')});
+}
+function openFrame(s){
+  if(!op?.o||!cs||cs.phase!=='run') return;
+  if(!s){msg('Can’t see you. Step into frame');return}
+  const res=op.tr.map(x=>openRes(x.sides.map(tr=>stepSide(tr,s,x.thr,x.m.T)),x.thr));
+  const o=op.o, out=openStep(o,s.t,res); out.reset.forEach(i=>resetTr(op.tr[i]));
+  for(const e of out.ev){const m=e.i!=null?op.tr[e.i].m:null;
+    if(e.k==='rep'||e.k==='lock'){cs.m=m; cs.reps=e.n; cs.lastRep=s.t; $('runName').textContent=m.name; $('runSet').textContent=`Set ${o.sets.length}`; msg(''); repDone(e.k==='lock'?`${m.name}, ${e.n}`:null)}
+    else if(e.k==='retract'){cs.reps=o.cur!=null?o.sets.at(-1).r:0; drawCount()}
+    else if(e.k==='cand'&&o.cur!==e.i) msg(`${m.name}? One more to start a set`);
+    else if(e.k==='close'){cs.m=null; cs.reps=0; drawCount(); $('runName').textContent='Open session'; $('runSet').textContent=`${o.sets.length} set${o.sets.length===1?'':'s'} so far`; msg('Set done. Start the next one when ready')}
+  }
+  if(out.ev.length) $('openLog').textContent=o.sets.slice(o.cur!=null?-5:-4).slice(0,o.cur!=null?-1:undefined).map(x=>`${x.r} ${op.tr[x.i].m.name}`).join(' · ');
+  const prog=o.cur!=null?res[o.cur].prog:Math.max(0,...res.map(r=>r.prog)); cs.prog+=(prog-cs.prog)*0.45;
+  if(s.t-cs.lastRep>250) setRing(cs.prog);
+  if(op.dbg&&!(op.f++%6)) $('dbg').textContent=op.tr.map((x,i)=>`${x.m.name.slice(0,14).padEnd(14)} ${res[i].ratio.toFixed(2).padStart(5)} ${'▮'.repeat(Math.round(res[i].prog*10)).padEnd(10,'·')}`).join('\n')
+    +`\nheld ${o.held.length} · cand ${o.cand?op.tr[o.cand.i].m.name+' ×'+o.cand.n:'-'}`;
+  if(out.idle) finishRun(true);
+}
+$('runTop').onclick=()=>{if(!run?.open||!op)return; op.dbg=!op.dbg; $('dbg').hidden=!op.dbg; $('dbg').textContent=''};
+
 // ---------- far / near: controls only when you're at the phone ----------
 const px={state:true,want:true,since:0,seen:0};
 function proxFrame(lm){
@@ -1110,19 +1204,19 @@ function proxFrame(lm){
   if(near!==px.state&&now-px.since>500) setNear(near);
 }
 function setNear(v){px.state=v; $('camStage').classList.toggle('far',!v)}
-function repDone(){
+function repDone(tx){
   setRing(1,true); setTimeout(()=>{if(cs)setRing(cs.prog)},450); drawCount();
   for(const el of[$('cntBox'),$('plus'),$('camStage')]){const k=el.id==='cntBox'?'pop':el.id==='plus'?'show':'flash';el.classList.remove(k);void el.offsetWidth;el.classList.add(k)}
-  beep(1320,.12); if(voice&&!(cs.target&&cs.reps>=cs.target)) setTimeout(()=>say(cs.reps),120);
+  beep(1320,.12); if(voice&&!(cs.target&&cs.reps>=cs.target)) setTimeout(()=>say(tx??cs.reps),120);
   try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}
   if(cs.target&&cs.reps>=cs.target) setTimeout(itemDone,350);
   if(run?.max&&cs.m.best&&cs.reps===cs.m.best+1) setTimeout(()=>say('New best'),700);
 }
 async function startRun(plan,title,wid,rounds,mode){
   if(!plan.length) return;
-  run={plan,title,wid,rounds,i:0,t0:Date.now(),sets:[],max:mode==='max',try:mode==='try'};
+  run={plan,title,wid,rounds,i:0,t0:Date.now(),sets:[],max:mode==='max',try:mode==='try',open:mode==='open'};
   go('run'); $('runName').textContent=title; setNear(true); px.seen=performance.now();
-  if(await ensureCam()) beginItem(5); else {$('runCtl').hidden=false}
+  if(await ensureCam()) run.open?beginOpen(5):beginItem(5); else {$('runCtl').hidden=false}
 }
 function startWorkout(id){
   const w=wos.find(x=>x.id===id); if(!w) return;
@@ -1147,7 +1241,7 @@ function beginItem(cd){
   if(run.try) say('Try it. Do 3 reps'); else if(run.i===0||cd>3) say(it.reps?`${it.reps} ${m.name}`:`${m.name}. As many as you can`);
   countdown(cd,()=>{if(!cs)return;$('cntBox').style.visibility='';cs.phase='run';cs.a=Date.now();cs.lastRep=performance.now();resetDTW();msg('')});
 }
-function pushSet(){if(cs&&cs.reps){const b=Date.now(); run.sets.push({mv:cs.m.id,n:cs.m.name,e:mvEx(cs.m),r:cs.reps,tgt:cs.target||null,a:cs.a||b,b})}}
+function pushSet(){if(!run?.open&&cs&&cs.reps){const b=Date.now(); run.sets.push({mv:cs.m.id,n:cs.m.name,e:mvEx(cs.m),r:cs.reps,tgt:cs.target||null,a:cs.a||b,b})}}
 function itemDone(){
   if(!run||!cs||cs.phase==='done') return;
   pushSet(); cs.phase='done'; const it=run.plan[run.i]; run.i++;
@@ -1165,19 +1259,21 @@ function startRest(sec,nx,it){
   startFig($('restFig'),mvs.find(x=>x.id===nx.mv));
 }
 function endRest(){if(restTimer){clearInterval(restTimer);restTimer=null} stopFig(); $('rest').hidden=true; if(run&&run.i<run.plan.length) beginItem(3)}
-$('runPlus').onclick=()=>{if(!cs||cs.phase==='done')return;cs.reps++;cs.lastRep=performance.now();drawCount();if(cs.target&&cs.reps>=cs.target)itemDone()};
-$('runMinus').onclick=()=>{if(!cs||cs.phase==='done'||cs.reps<1)return;cs.reps--;drawCount()};
+const openSet=()=>op?.o?.sets.at(-1);
+$('runPlus').onclick=()=>{if(!cs||cs.phase==='done')return; if(run?.open){const x=openSet(); if(x){x.r++;cs.reps=x.r;cs.m=op.tr[x.i].m;drawCount()} return}cs.reps++;cs.lastRep=performance.now();drawCount();if(cs.target&&cs.reps>=cs.target)itemDone()};
+$('runMinus').onclick=()=>{if(!cs||cs.phase==='done')return; if(run?.open){const x=openSet(); if(x&&x.r>0){x.r--;cs.reps=x.r;drawCount()} return} if(cs.reps<1)return;cs.reps--;drawCount()};
 $('runNext').onclick=()=>{if(!run)return; if(!$('rest').hidden){endRest();return} if(cdTimer){clearInterval(cdTimer);cdTimer=null;clearCv($('bigCv'));$('cntBox').style.visibility=''} if(cs&&cs.phase!=='done')itemDone()};
 $('runEnd').onclick=()=>{if(!run)return; if(cs&&cs.phase!=='done')pushSet(); finishRun(true)};
 function finishRun(early){
   if(restTimer){clearInterval(restTimer);restTimer=null} if(cdTimer){clearInterval(cdTimer);cdTimer=null}
   $('rest').hidden=true; clearCv($('bigCv')); if(cs)cs.phase='done';
-  const r=run, scores=cs?.scores||[]; run=null; cs=null; stopFig();
+  const r=run, scores=cs?.scores||[]; run=null; cs=null; stopFig(); $('dbg').hidden=true;
+  if(r.open&&op?.o) r.sets=op.o.sets.filter(x=>x.r>0).map(x=>{const m=op.tr[x.i].m; return {mv:m.id,n:m.name,e:mvEx(m),r:x.r,tgt:null,a:Math.round(x.a+op.off),b:Math.round(x.b+op.off)}});
   if(r.try) return tryDone(r,scores);
-  if(!r.sets.length){msg('');go(r.wid?'train':'lib');return}
+  if(!r.sets.length){msg('');go(r.wid||r.open?'train':'lib');return}
   let pb=null;
   if(r.max){const m=mvs.find(x=>x.id===r.plan[0].mv), n=r.sets[0].r; if(m&&n>(m.best||0)){pb={old:m.best||0,n};m.best=n;save('rr3_mv',mvs)}}
-  const s={id:Date.now(),n:r.title,wid:r.wid,t0:r.t0,t1:Date.now(),sets:r.sets}; ses.unshift(s); saveSes();
+  const s={id:Date.now(),n:r.title,wid:r.wid,t0:r.t0,t1:Date.now(),sets:r.sets,...(r.open?{open:true}:{})}; ses.unshift(s); saveSes();
   if(r.wid){const w=wos.find(x=>x.id===r.wid); if(w){w.last=s.t1;save('rr3_wo',wos)}}
   s.pb=pb?pb.n:undefined; if(pb) saveSes();
   say(pb&&pb.old?`${pb.n}. New personal best`:early?'Session ended':r.plan.length>1?'Workout complete. Well done':`${sesReps(s)} reps`);
@@ -1237,7 +1333,7 @@ function renderSum(){
     <div class="card"><span class="lbl">${esc(fmtDay(s.t1))} · ${esc(fmtTime(s.t0))}</span><h2 style="margin-top:6px;font-size:26px">${esc(s.n)}${s.pb?'<span class="best">New best</span>':''}</h2>
       <div class="sumNum"><canvas id="sumCv" role="img" aria-label="${total} reps"></canvas><span class="lbl" style="padding-bottom:4px">reps · ${mins} min · ${s.sets.length} set${s.sets.length===1?'':'s'}</span></div></div>
     <div class="card"><canvas class="hm" id="sumHm" aria-label="Muscles trained this session"></canvas></div>
-    <div class="card"><div class="lbl" style="margin-bottom:4px">Sets${s.old?'':' · fix a miscount here'}</div><ul class="sets">${s.sets.map((x,i)=>`<li><span><b>${esc(x.n)}</b><small>${esc(exLabel(x.e))}${x.tgt?` · target ${+x.tgt}`:''}</small></span>
+    <div class="card"><div class="lbl" style="margin-bottom:4px">Sets${s.old?'':s.open?' · fix a miscount or a wrong movement here':' · fix a miscount here'}</div><ul class="sets">${s.sets.map((x,i)=>`<li><span>${s.open?`<select data-mi="${i}" aria-label="Movement for this set">${(mvs.some(m=>m.id===x.mv)?'':`<option>${esc(x.n)}</option>`)+mvs.map(m=>`<option value="${+m.id}"${m.id===x.mv?' selected':''}>${esc(m.name)}</option>`).join('')}</select>`:`<b>${esc(x.n)}</b>`}<small>${esc(exLabel(x.e))}${x.tgt?` · target ${+x.tgt}`:''}</small></span>
       ${s.old?`<span class="ed"><span>${+x.r}</span></span>`:`<span class="ed"><button class="txt" data-d="-1" data-i="${i}" aria-label="One rep less">−</button><span>${+x.r}</span><button class="txt" data-d="1" data-i="${i}" aria-label="One rep more">+</button></span>`}</li>`).join('')}</ul></div>
     ${canFit?'<button class="sec" id="sumFit" style="width:100%">Export .fit (Strava, COROS)</button><p class="hint" id="fitMsg" style="text-align:center"></p>':'<p class="hint">Sessions from before fw 0.16 have no set timing, so they can’t be exported.</p>'}
     <button class="txt" id="sumDel" style="width:100%;margin-top:8px">Delete session</button>`;
@@ -1247,6 +1343,8 @@ function renderSum(){
   if($('sumFit')) $('sumFit').onclick=()=>exportFit(s,$('sumFit'));
   $('sumBody').querySelector('.sets').onclick=ev=>{const b=ev.target.closest('button[data-d]'); if(!b)return; const x=s.sets[+b.dataset.i];
     x.r=Math.max(0,(+x.r||0)+ +b.dataset.d); saveSes(); renderSum()};
+  $('sumBody').querySelector('.sets').onchange=ev=>{const el=ev.target.closest('select[data-mi]'); if(!el)return; const x=s.sets[+el.dataset.mi], m=mvs.find(q=>q.id===+el.value); if(!m)return;
+    x.mv=m.id; x.n=m.name; x.e=mvEx(m); saveSes(); renderSum()};
   $('sumDel').onclick=ev=>{const b=ev.currentTarget; if(b.dataset.sure){ses=ses.filter(x=>x.id!==s.id);saveSes();go('hist')} else {b.dataset.sure=1;b.textContent='Tap again to delete';b.className='red';b.style.width='100%'}};
 }
 
@@ -1373,12 +1471,13 @@ function renderTrain(){
   requestAnimationFrame(()=>drawHeat($('wkHm'),L,{labels:false}));
   const others=wos.filter(w=>w!==nw).slice(0,3);
   $('quick').innerHTML=others.map(w=>`<button class="item" data-qw="${+w.id}"><span><b>${esc(w.name)}</b><small>${+w.rounds} sets · ${w.steps.length} movement${w.steps.length===1?'':'s'}</small></span>${ARW}</button>`).join('')
+    +`<button class="item" id="qOpen"><span><b>Open session</b><small>${mvs.length?'Any taught movement, any order. It recognises them and splits the sets':'Teach a movement first'}</small></span>${ARW}</button>`
     +`<button class="item" id="qCount"><span><b>Unlimited</b><small>${mvs.length?'As many as you can of one movement'+(bestMv()?` · best ${+bestMv().best} ${esc(bestMv().name)}`:''):'Teach a movement first'}</small></span>${ARW}</button>`
     +`<button class="item" id="qTeach"><span><b>Teach a new movement</b><small>Record one example</small></span>${ARW}</button>`;
   drawThumbs();
 }
 $('quick').onclick=ev=>{const b=ev.target.closest('button'); if(!b) return;
-  if(b.dataset.qw) startWorkout(+b.dataset.qw); else if(b.id==='qCount'){libPane='mv';go('lib')} else if(b.id==='qTeach') startRecord()};
+  if(b.dataset.qw) startWorkout(+b.dataset.qw); else if(b.id==='qOpen'){if(mvs.length)startOpen();else startRecord()} else if(b.id==='qCount'){libPane='mv';go('lib')} else if(b.id==='qTeach') startRecord()};
 $('wkCard').onclick=()=>{hmView='week';go('hist')};
 
 // ---------- library ----------

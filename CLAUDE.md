@@ -4,7 +4,7 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.18, Dec 2026)
+## Status (fw 0.19, Dec 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
@@ -32,6 +32,20 @@ Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Stra
 - **Unlimited** (library "Unlimited", quick start): one movement, no target; ends 6 s after the last rep (`MAX_IDLE`), or with End. Personal best in `m.best`; "New best" badge on the summary, spoken; best shown on the sheet and in quick start.
 - **Teach wizard**: 5-step bar. 1 setup (illustration + tips, camera starts on tap; the heavy model starts downloading here), 2 record (as before), 3 check (3D + trim, kept), 4 name + type, 5 **try it**: 3 reps counted with a loose threshold (0.7); `m.thr = clamp(max rep score × 1.35, 0.25, 0.7)`. Shown as strict/normal/loose. Try it doesn't create a session. Library sheet has "Try" to redo it.
 - Editing a movement keeps `best` and `thr`.
+
+### Open session (fw 0.19)
+- Quick start "Open session": every taught movement is watched at once; it recognises which one you do and splits sets automatically (e.g. 5 push-ups, 10 squats, 15 sit-ups, 5 push-ups). Ends with End or after 3 min without reps (`OPEN_IDLE`).
+- Per frame, `stepSide` runs for every movement (and side); `openRes` combines sides; the pure core `openStep`/`commit` decides. Unit test 9/9 (event streams); integration test with the real DTW on synthetic 20-dim feature streams (push-up, squat, sit-up, burpee containing a push-up; random speeds, noise up to 0.15): 192/192 sessions exact.
+- Rules:
+  - Best ratio (end score / that movement's threshold) wins a frame.
+  - Worst-frame check (open sessions only): every frame of the matched path must cost < `WORST`(4) × threshold. `stepSide` now tracks the path's worst frame (`X`) and returns `progX`/`mx`; workout counting is unchanged.
+  - Lock-in: a new movement needs `OPEN_LOCK`=2 reps in a row to start a set; the first rep is counted too. A rep of the current movement clears a pending candidate (a stray rep does nothing).
+  - Nesting (burpee contains a push-up): a shorter rep is held while a longer movement (T >1.3×) has progressed ≥ max(0.15, 0.8×T_short/T_long). The longer rep completing absorbs held reps and retracts counted ones inside its span (a set whose lock-in is retracted dissolves; a candidate it displaced is restored). Held reps are released when the longer one stalls (no progress for 0.3×T), falls back, or times out (1.5×T). After a commit only movements up to 1.3× its length are reset, so a longer one in progress can still finish.
+  - More than `OPEN_GAP`=20 s without a rep closes the set; the next set locks in again.
+  - Measured on synthetic data: mean count delay 0.1 s, worst about 1.4 s (held push-up inside a burpee).
+- Screen: movement name + set number, big dot count, finished sets listed under the title, "Squat? One more to start a set" for candidates. Voice says "<name>, 2" on lock-in, then numbers. −1/+1 edit the current set. Tap the title for a debug panel (per movement: ratio to threshold, progress bar; held and candidate).
+- Sessions carry `open:true`; their summary lets you change a set's movement (select), besides −/+.
+- NOT verified on a device or with real recordings: confusion between similar movements (squat vs lunge, curl vs press), thresholds set by try-it in isolation, camera angle differences between movements, CPU cost with many movements on older iPhones.
 
 ### Pose
 - MediaPipe Pose Landmarker. LIVE uses `lite` on getUserMedia at rAF rate. OFFLINE uses `heavy` (fallback `full`) on the recorded video.
