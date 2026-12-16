@@ -4,7 +4,7 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.19, Dec 2026)
+## Status (fw 0.20, Dec 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
@@ -38,7 +38,7 @@ Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Stra
 - Per frame, `stepSide` runs for every movement (and side); `openRes` combines sides; the pure core `openStep`/`commit` decides. Unit test 9/9 (event streams); integration test with the real DTW on synthetic 20-dim feature streams (push-up, squat, sit-up, burpee containing a push-up; random speeds, noise up to 0.15): 192/192 sessions exact.
 - Rules:
   - Best ratio (end score / that movement's threshold) wins a frame.
-  - Worst-frame check (open sessions only): every frame of the matched path must cost < `WORST`(4) × threshold. `stepSide` now tracks the path's worst frame (`X`) and returns `progX`/`mx`; workout counting is unchanged.
+  - Worst-frame check (all modes since fw 0.20): every frame of the matched path must cost < `WORST`(4) × threshold. `stepSide` now tracks the path's worst frame (`X`) and returns `progX`/`mx`; workout counting is unchanged.
   - Lock-in: a new movement needs `OPEN_LOCK`=2 reps in a row to start a set; the first rep is counted too. A rep of the current movement clears a pending candidate (a stray rep does nothing).
   - Nesting (burpee contains a push-up): a shorter rep is held while a longer movement (T >1.3×) has progressed ≥ max(0.15, 0.8×T_short/T_long). The longer rep completing absorbs held reps and retracts counted ones inside its span (a set whose lock-in is retracted dissolves; a candidate it displaced is restored). Held reps are released when the longer one stalls (no progress for 0.3×T), falls back, or times out (1.5×T). After a commit only movements up to 1.3× its length are reset, so a longer one in progress can still finish.
   - More than `OPEN_GAP`=20 s without a rep closes the set; the next set locks in again.
@@ -92,6 +92,7 @@ Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Stra
   - Steps: diagonal, stay, skip. Skips are never consecutive (≤2× template speed; this fixed early half-rep counts).
 - A rep counts when end-score < sensitivity (default 0.4) AND duration is in [0.45T, 3T] AND >0.4T since the last rep. Then reset.
 - Progress (LED meter) = furthest template index with score < 1.6 × threshold, EMA-smoothed.
+- fw 0.20, all modes: a rep also needs (a) every frame of the matched path < `WORST`(4) × threshold, and (b) real motion: the weighted spread of the live features over the rep's span ≥ `MOVE_MIN`(0.35) × the template's spread (`moved`, buffer `liveBuf` of the last 40 s). Fixes phantom reps when standing still after burpees (owner report): the path-length-averaged score was diluted by standing frames matching the burpee's start and end. Synthetic: standing still 30 s after burpees went from 6 phantom reps to 0; the normal counter went from overcounting burpees (8 for 5) to 160/160 exact sessions.
 - Feedback: flash, "+1", beep, vibration, English TTS (forced en-US/en-GB voice).
 
 ### Exercise type (fw 0.14)

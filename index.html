@@ -186,7 +186,7 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
 
 <!-- TRAIN -->
 <section data-screen="train" hidden>
-  <div class="head"><h1>Train</h1><span id="ver">fw 0.19<br>16.12.26 09:53</span></div>
+  <div class="head"><h1>Train</h1><span id="ver">fw 0.20<br>16.12.26 10:47</span></div>
   <div class="card week" id="week" aria-label="This week"></div>
   <div id="heroBox"></div>
   <button class="wk" id="wkCard" aria-label="Last 7 days of training, open history"><canvas id="wkHm"></canvas><span style="flex:1"><span class="lbl">Last 7 days</span><span class="st" id="wkSt"></span><p id="wkTxt"></p></span></button>
@@ -465,7 +465,7 @@ function loop(now){
     }
   }
   ctx.restore();
-  if(screen==='rec') recFrame(s,full); else {proxFrame(lm); run?.open?openFrame(s):cntFrame(s)}
+  if(screen==='rec') recFrame(s,full); else {proxFrame(lm); if(s) pushLive(s); run?.open?openFrame(s):cntFrame(s)}
 }
 requestAnimationFrame(loop);
 
@@ -1070,7 +1070,18 @@ function stepSide(tr,s,thr,Tm){
   for(let j=n-1;j>0;j--) if(ok(j)){prog=j/(n-1);break}
   // open sessions also need every frame of the path to fit (no long template "completing" on a partial match)
   for(let j=n-1;j>0;j--) if(ok(j)&&X[j]/tr.s<thr*WORST){progX=j/(n-1);break}
-  return {prog,progX,sc:score(n-1),st:S[n-1],mx:X[n-1]/tr.s,done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3};
+  return {prog,progX,sc:score(n-1),st:S[n-1],mx:X[n-1]/tr.s,done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3&&X[n-1]/tr.s<thr*WORST&&moved(tr,S[n-1])};
+}
+// recent live frames, for the motion check below
+const liveBuf=[]; function pushLive(s){liveBuf.push({t:s.t,v:s.v}); while(liveBuf.length&&liveBuf[0].t<s.t-40000) liveBuf.shift()}
+// did the body actually move over this span? weighted spread of the live features vs the template's own spread.
+// Without it, standing still can "complete" a movement that starts and ends standing (burpee): the averaged
+// DTW score is diluted by many well-matching standing frames.
+const MOVE_MIN=0.35;
+function moved(tr,t0){
+  const f=[]; for(let i=liveBuf.length-1;i>=0&&liveBuf[i].t>=t0;i--) f.push(liveBuf[i].v); if(f.length<3) return !liveBuf.length;
+  let sp=0; for(let k=0;k<tr.w.length;k++){let m=0,q=0; for(const v of f){m+=v[k];q+=v[k]*v[k]} m/=f.length; sp+=tr.w[k]*Math.sqrt(Math.max(0,q/f.length-m*m))}
+  return sp>=MOVE_MIN*tr.s;
 }
 function setRing(p,done){const n=Math.round(Math.max(0,Math.min(1,p))*24);$('pbar').querySelectorAll('b').forEach((e,i)=>e.classList.toggle('on',i<n));$('pbar').classList.toggle('done',!!done)}
 const cntH=()=>Math.round(Math.min(200,innerHeight*0.25));
