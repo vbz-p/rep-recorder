@@ -135,7 +135,7 @@ video{display:none}
 #plus.show{animation:plus .7s ease-out}@keyframes plus{0%{opacity:1;transform:scale(.85)}100%{opacity:0;transform:translateY(-50px) scale(1.15)}}
 #big{inset:0;display:grid;place-items:center}
 #openLog{left:20px;right:20px;top:calc(max(20px,env(safe-area-inset-top)) + 64px);font:500 13px var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--sdim)}
-#dbg{z-index:3;left:12px;top:calc(max(20px,env(safe-area-inset-top)) + 90px);margin:0;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font:500 11px/1.45 var(--mono);white-space:pre}
+#opDbg{z-index:3;left:12px;top:calc(max(20px,env(safe-area-inset-top)) + 90px);margin:0;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font:500 11px/1.45 var(--mono);white-space:pre}
 #runTop{pointer-events:auto}
 .sets select{font:700 16px var(--sans);min-height:36px;width:auto;max-width:100%;padding:0 30px 0 12px;margin:0 0 4px -2px;display:block}
 #msg{left:20px;right:20px;top:calc(max(20px,env(safe-area-inset-top)) + 40px);font:500 13px var(--sans);color:#fff}
@@ -186,7 +186,7 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
 
 <!-- TRAIN -->
 <section data-screen="train" hidden>
-  <div class="head"><h1>Train</h1><span id="ver">fw 0.20<br>16.12.26 10:47</span></div>
+  <div class="head"><h1>Train</h1><span id="ver">fw 0.21<br>16.12.26 10:50</span></div>
   <div class="card week" id="week" aria-label="This week"></div>
   <div id="heroBox"></div>
   <button class="wk" id="wkCard" aria-label="Last 7 days of training, open history"><canvas id="wkHm"></canvas><span style="flex:1"><span class="lbl">Last 7 days</span><span class="st" id="wkSt"></span><p id="wkTxt"></p></span></button>
@@ -277,7 +277,7 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
   <div class="ov" id="big"><canvas id="bigCv"></canvas></div>
   <div class="ov" id="msg"></div>
   <div class="ov" id="openLog" hidden></div>
-  <pre class="ov" id="dbg" hidden></pre>
+  <pre class="ov" id="opDbg" hidden></pre>
   <div class="ov" id="cheer" aria-live="polite"></div>
   <div class="ov" id="farHint">Walk up to the phone for controls</div>
   <div id="runCtl" hidden><button class="ghost n" id="runMinus" aria-label="Remove one rep">−1</button><button class="ghost n" id="runPlus" aria-label="Add one rep">+1</button><button class="ghost grow" id="runNext">Next</button><button class="red n" id="runEnd">End</button></div>
@@ -383,7 +383,7 @@ function go(s){
   $('camStage').hidden=!(s==='rec'||s==='run'); $('camStage').classList.toggle('full',s==='run');
   $('recCard').hidden=s!=='rec'; $('revStage').hidden=s!=='rev';
   for(const id of ['runTop','cntBox','pbar','runCtl']) $(id).hidden=s!=='run';
-  $('openLog').hidden=!(s==='run'&&run?.open); if(s!=='run') $('dbg').hidden=true;
+  $('openLog').hidden=!(s==='run'&&run?.open); if(s!=='run') $('opDbg').hidden=true;
   $('rest').hidden=true; $('recDot').style.display='none'; clearCv($('bigCv')); if(s!=='run'&&s!=='rec') msg('');
   stopFig(); $('cheer').classList.remove('show'); if(s!=='run') $('camStage').classList.remove('far');
   $('tabs').hidden=!TABS.includes(s); document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===s?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
@@ -1198,11 +1198,11 @@ function openFrame(s){
   if(out.ev.length) $('openLog').textContent=o.sets.slice(o.cur!=null?-5:-4).slice(0,o.cur!=null?-1:undefined).map(x=>`${x.r} ${op.tr[x.i].m.name}`).join(' · ');
   const prog=o.cur!=null?res[o.cur].prog:Math.max(0,...res.map(r=>r.prog)); cs.prog+=(prog-cs.prog)*0.45;
   if(s.t-cs.lastRep>250) setRing(cs.prog);
-  if(op.dbg&&!(op.f++%6)) $('dbg').textContent=op.tr.map((x,i)=>`${x.m.name.slice(0,14).padEnd(14)} ${res[i].ratio.toFixed(2).padStart(5)} ${'▮'.repeat(Math.round(res[i].prog*10)).padEnd(10,'·')}`).join('\n')
+  if(op.dbg&&!(op.f++%6)) $('opDbg').textContent=op.tr.map((x,i)=>`${x.m.name.slice(0,14).padEnd(14)} ${res[i].ratio.toFixed(2).padStart(5)} ${'▮'.repeat(Math.round(res[i].prog*10)).padEnd(10,'·')}`).join('\n')
     +`\nheld ${o.held.length} · cand ${o.cand?op.tr[o.cand.i].m.name+' ×'+o.cand.n:'-'}`;
   if(out.idle) finishRun(true);
 }
-$('runTop').onclick=()=>{if(!run?.open||!op)return; op.dbg=!op.dbg; $('dbg').hidden=!op.dbg; $('dbg').textContent=''};
+$('runTop').onclick=()=>{if(!run?.open||!op)return; op.dbg=!op.dbg; $('opDbg').hidden=!op.dbg; $('opDbg').textContent=''};
 
 // ---------- far / near: controls only when you're at the phone ----------
 const px={state:true,want:true,since:0,seen:0};
@@ -1278,7 +1278,7 @@ $('runEnd').onclick=()=>{if(!run)return; if(cs&&cs.phase!=='done')pushSet(); fin
 function finishRun(early){
   if(restTimer){clearInterval(restTimer);restTimer=null} if(cdTimer){clearInterval(cdTimer);cdTimer=null}
   $('rest').hidden=true; clearCv($('bigCv')); if(cs)cs.phase='done';
-  const r=run, scores=cs?.scores||[]; run=null; cs=null; stopFig(); $('dbg').hidden=true;
+  const r=run, scores=cs?.scores||[]; run=null; cs=null; stopFig(); $('opDbg').hidden=true;
   if(r.open&&op?.o) r.sets=op.o.sets.filter(x=>x.r>0).map(x=>{const m=op.tr[x.i].m; return {mv:m.id,n:m.name,e:mvEx(m),r:x.r,tgt:null,a:Math.round(x.a+op.off),b:Math.round(x.b+op.off)}});
   if(r.try) return tryDone(r,scores);
   if(!r.sets.length){msg('');go(r.wid||r.open?'train':'lib');return}
