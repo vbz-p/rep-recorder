@@ -4,7 +4,7 @@ Camera-based rep counter. The user records ONE example of any movement; the app 
 
 Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Strava). Wants short, direct answers, with overconfident claims flagged.
 
-## Status (fw 0.21, Dec 2026)
+## Status (fw 0.22, Dec 2026)
 - Working prototype: single file `index.html` (vanilla ES module), hosted on GitHub Pages: https://vbz-p.github.io/rep-recorder
 - Next: harden the prototype (exercise tags, heatmap, FIT export), then a native iOS app with a Strava integration.
 
@@ -39,13 +39,16 @@ Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Stra
 - Per frame, `stepSide` runs for every movement (and side); `openRes` combines sides; the pure core `openStep`/`commit` decides. Unit test 9/9 (event streams); integration test with the real DTW on synthetic 20-dim feature streams (push-up, squat, sit-up, burpee containing a push-up; random speeds, noise up to 0.15): 192/192 sessions exact.
 - Rules:
   - Best ratio (end score / that movement's threshold) wins a frame.
-  - Worst-frame check (all modes since fw 0.20): every frame of the matched path must cost < `WORST`(4) × threshold. `stepSide` now tracks the path's worst frame (`X`) and returns `progX`/`mx`; workout counting is unchanged.
-  - Lock-in: a new movement needs `OPEN_LOCK`=2 reps in a row to start a set; the first rep is counted too. A rep of the current movement clears a pending candidate (a stray rep does nothing).
+  - Bad-step check (all modes, fw 0.22): a frame is bad if it costs > `WORST`(4) × threshold; at most `BADF`(0.2) of the template's steps may be entered on a bad frame (`X` counts them; `progX` uses the same rule on the prefix). fw 0.19–0.21 used a single worst-frame limit instead: on real (headless-browser) input one glitch frame rejected every rep, the likely cause of the owner's "doesn't count all reps".
+  - Lock-in: a new movement needs `OPEN_LOCK`=2 reps to start a set; the first rep is counted too. One candidate per movement (`o.cands`), so a look-alike can't push out a half-confirmed one. A rep of the current movement clears candidates of movements up to 1.3× its length (longer ones survive: the rep may be part of one). Retractions restore the candidates a retracted rep or lock-in cleared; a dissolved set lets the set it interrupted carry on.
   - Nesting (burpee contains a push-up): a shorter rep is held while a longer movement (T >1.3×) has progressed ≥ max(0.15, 0.8×T_short/T_long). The longer rep completing absorbs held reps and retracts counted ones inside its span (a set whose lock-in is retracted dissolves; a candidate it displaced is restored). Held reps are released when the longer one stalls (no progress for 0.3×T), falls back, or times out (1.5×T). After a commit only movements up to 1.3× its length are reset, so a longer one in progress can still finish.
   - More than `OPEN_GAP`=20 s without a rep closes the set; the next set locks in again.
   - Measured on synthetic data: mean count delay 0.1 s, worst about 1.4 s (held push-up inside a burpee).
 - Screen: movement name + set number, big dot count, finished sets listed under the title, "Squat? One more to start a set" for candidates. Voice says "<name>, 2" on lock-in, then numbers. −1/+1 edit the current set. Tap the title for a debug panel (per movement: ratio to threshold, progress bar; held and candidate).
 - Sessions carry `open:true`; their summary lets you change a set's movement (select), besides −/+.
+- **Debug data** (fw 0.22): every open session records `[t_ms, 20 features]` per frame plus the engine events in memory (`dbgRec`, not stored). The summary shows "Send debug data" until reload: a JSON (`mvs` with templates/thresholds, `frames`, `ev`, `sets`) via the share sheet. Replay it offline with the page's own engine (scratchpad `replay.mjs`: extracts the functions, prints sets, events, and why near-miss frames were blocked).
+- Synthetic suite (fw 0.22): 7 scripts × 4 noise levels × 8 seeds, incl. standing still and switches with 1–2 s rest. Open 217/224, normal counter 224/224. The misses: one extra squat when going from squats straight into burpees (the burpee's squat-down; a real look-alike).
+- Browser end-to-end: a stored movement's recorded poses fed to the fake camera 6 times → 6 counted live; its debug file replays to the same 6.
 - NOT verified on a device or with real recordings: confusion between similar movements (squat vs lunge, curl vs press), thresholds set by try-it in isolation, camera angle differences between movements, CPU cost with many movements on older iPhones.
 
 ### Pose
@@ -132,6 +135,7 @@ Owner: Viktor (creative director, runner and gym user, iPhone, COROS watch, Stra
 - The old teenage-engineering-inspired look (warm grey, orange, Doto) is retired.
 
 ### Testing
+- `node --check` on the extracted page module before every push (a stray `//` comment once swallowed a closing brace).
 - `python3 -m http.server` + Playwright + `/usr/bin/google-chrome --use-fake-device-for-media-stream`.
 - Stub the CDN modules: tasks-vision gets a fake `detectForVideo`; three and OrbitControls get Proxy stubs; route the FIT SDK URL to a local `npm pack @garmin/fitsdk` copy.
 - Seed localStorage with synthetic movements, workouts and an old-format `rr3_log` (tests the migration). Click through the flows (tabs, workout run with +1 taps, free count, summary edit, export, builder, teach, review), screenshot, and assert there are no page errors.

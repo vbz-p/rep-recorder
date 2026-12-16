@@ -186,7 +186,7 @@ ol.tips li::before{content:counter(t);display:grid;place-items:center;width:24px
 
 <!-- TRAIN -->
 <section data-screen="train" hidden>
-  <div class="head"><h1>Train</h1><span id="ver">fw 0.21<br>16.12.26 10:50</span></div>
+  <div class="head"><h1>Train</h1><span id="ver">fw 0.22<br>16.12.26 11:17</span></div>
   <div class="card week" id="week" aria-label="This week"></div>
   <div id="heroBox"></div>
   <button class="wk" id="wkCard" aria-label="Last 7 days of training, open history"><canvas id="wkHm"></canvas><span style="flex:1"><span class="lbl">Last 7 days</span><span class="st" id="wkSt"></span><p id="wkTxt"></p></span></button>
@@ -994,6 +994,12 @@ async function exportFit(entry,btn){
     setTimeout(()=>URL.revokeObjectURL(a.href),5000); say2('Saved '+name);
   }catch(err){say2('Export failed: '+err.message)}
 }
+async function shareFile(file,btn){
+  try{ if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:file.name});return}catch(err){if(err.name==='AbortError')return}}
+    const a=document.createElement('a'); a.href=URL.createObjectURL(file); a.download=file.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000); alertTo(btn,'Saved '+file.name);
+  }catch(err){alertTo(btn,'Failed: '+err.message)}
+}
 // ---------- heatmap: exercise type -> muscle weights x reps, drawn as LED dots on a front/back body ----------
 const mvEx=m=>m?(m.ex||exFromName(m.name)||'other'):'other';
 const MNAME={upperback:'upper back',lowerback:'lower back',hipflexors:'hip flexors'}, mName=k=>MNAME[k]||k;
@@ -1054,23 +1060,24 @@ const mvName=id=>mvs.find(m=>m.id===id)?.name;
 function resetDTW(){cs.tr=cs.m.sides.map(sd=>({...sd,D:new Float64Array(N).fill(Infinity),L:new Float64Array(N).fill(1),S:new Float64Array(N),X:new Float64Array(N)}))}
 // one step of open-begin DTW for one side; returns progress (0..1) and whether a full rep just matched
 function stepSide(tr,s,thr,Tm){
-  const T=tr.tpl,n=T.length,Dp=tr.D,Lp=tr.L,Sp=tr.S,Xp=tr.X||new Float64Array(n), D=new Float64Array(n), L=new Float64Array(n), S=new Float64Array(n), X=new Float64Array(n), V=new Uint8Array(n);
+  const bc=thr*WORST*tr.s, T=tr.tpl,n=T.length,Dp=tr.D,Lp=tr.L,Sp=tr.S,Xp=tr.X||new Float64Array(n), D=new Float64Array(n), L=new Float64Array(n), S=new Float64Array(n), X=new Float64Array(n), V=new Uint8Array(n);
   for(let j=0;j<n;j++){
     const c=wd(s.v,T[j],tr.w);
-    if(j===0){D[0]=c;L[0]=1;S[0]=s.t;X[0]=c;continue}      // a rep may start at any frame
+    const bad=c>bc?1:0;
+    if(j===0){D[0]=c;L[0]=1;S[0]=s.t;X[0]=bad;continue}    // a rep may start at any frame
     let bd=Infinity,bl=1,bs=0,bv=0,bx=0;
     // diagonal, stay (person slower than template), skip (person up to 2x faster; never twice in a row)
-    const cand=[[Dp[j-1],Lp[j-1],Sp[j-1],0,Xp[j-1]],[Dp[j],Lp[j],Sp[j],0,Xp[j]],]; if(!V[j-1]) cand.push([D[j-1],L[j-1],S[j-1],1,X[j-1]]);
+    const cand=[[Dp[j-1],Lp[j-1],Sp[j-1],0,Xp[j-1]+bad],[Dp[j],Lp[j],Sp[j],0,Xp[j]],]; if(!V[j-1]) cand.push([D[j-1],L[j-1],S[j-1],1,X[j-1]+bad]);
     for(const [d,l,st,v,x] of cand) if((d+c)/(l+1)<(bd+c)/(bl+1)){bd=d;bl=l;bs=st;bv=v;bx=x}
-    D[j]=bd+c; L[j]=bl+1; S[j]=bs; V[j]=bv; X[j]=Math.max(bx,c);   // X = worst single frame on the path
+    D[j]=bd+c; L[j]=bl+1; S[j]=bs; V[j]=bv; X[j]=bx;   // X = template steps matched by a bad frame
   }
   tr.D=D; tr.L=L; tr.S=S; tr.X=X;
   const score=j=>D[j]/L[j]/tr.s, dur=j=>s.t-S[j], ok=j=>score(j)<thr*1.6&&dur(j)>Tm*0.35*(j/(n-1))&&dur(j)<Tm*3;
   let prog=0, progX=0;
   for(let j=n-1;j>0;j--) if(ok(j)){prog=j/(n-1);break}
   // open sessions also need every frame of the path to fit (no long template "completing" on a partial match)
-  for(let j=n-1;j>0;j--) if(ok(j)&&X[j]/tr.s<thr*WORST){progX=j/(n-1);break}
-  return {prog,progX,sc:score(n-1),st:S[n-1],mx:X[n-1]/tr.s,done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3&&X[n-1]/tr.s<thr*WORST&&moved(tr,S[n-1])};
+  for(let j=n-1;j>0;j--) if(ok(j)&&X[j]<=Math.max(1,(j+1)*BADF)){progX=j/(n-1);break}
+  return {prog,progX,sc:score(n-1),st:S[n-1],mx:X[n-1]/n,done:score(n-1)<thr&&dur(n-1)>Tm*0.45&&dur(n-1)<Tm*3&&X[n-1]<=n*BADF&&moved(tr,S[n-1])};
 }
 // recent live frames, for the motion check below
 const liveBuf=[]; function pushLive(s){liveBuf.push({t:s.t,v:s.v}); while(liveBuf.length&&liveBuf[0].t<s.t-40000) liveBuf.shift()}
@@ -1126,8 +1133,10 @@ function cheer(t){const el=$('cheer'); el.textContent=t; el.classList.add('show'
 // - nesting (a burpee contains a push-up): a shorter movement's rep is held while a longer one is mid-rep; if the longer one
 //   completes, it absorbs the held rep (and retracts any counted rep inside its span); otherwise the held rep is counted late
 // - more than OPEN_GAP without a rep closes the set; the next set needs locking in again
-const WORST=4, OPEN_LOCK=2, OPEN_GAP=20000, OPEN_IDLE=180000;
-function openInit(T,t){return {T,cur:null,sets:[],cand:null,held:[],recent:[],last:T.map(()=>-1e9),lastRep:t,lastAny:t}}
+// a frame is bad if it costs > WORST × threshold; a rep may have at most BADF of its template steps matched by bad frames
+// (a single worst-frame limit was too brittle on real data: one landmark glitch rejected the rep)
+const WORST=4, BADF=0.2, OPEN_LOCK=2, OPEN_GAP=20000, OPEN_IDLE=180000;
+function openInit(T,t){return {T,cur:null,sets:[],cands:{},held:[],recent:[],last:T.map(()=>-1e9),lastRep:t,lastAny:t}}
 function openStep(o,t,res){
   const out={reset:new Set(),ev:[]}, T=o.T, inside=(e,a,b)=>e.a>=a-0.25*T[e.i]&&e.b<=b+150;
   let best=-1; res.forEach((r,i)=>{if(r.done&&t-o.last[i]>T[i]*0.4&&(best<0||r.ratio<res[best].ratio))best=i});
@@ -1141,11 +1150,13 @@ function openStep(o,t,res){
       const gone=o.recent.filter(e=>e.i!==best&&T[e.i]<T[best]&&inside(e,ev.a,ev.b));
       for(const e of gone){
         const st=e.st; if(st.r>0){st.r--; out.ev.push({k:'retract',i:e.i})}
-        if(e.pc&&e.pc.i===best) o.cand=e.pc; // the retracted rep had interrupted this movement's lock-in
-        if(st.r<OPEN_LOCK&&o.sets.includes(st)){const last=o.sets.at(-1)===st; o.sets.splice(o.sets.indexOf(st),1); if(last&&o.cur===e.i) o.cur=null} // its lock-in is gone
+        if(e.pc?.[best]&&!o.cands[best]) o.cands[best]=e.pc[best]; // the retracted rep had interrupted this movement's lock-in
+        if(st.r<OPEN_LOCK&&o.sets.includes(st)){ // its lock-in is gone: the set dissolves, and the set it interrupted carries on
+          const last=o.sets.at(-1)===st; o.sets.splice(o.sets.indexOf(st),1);
+          if(last&&o.cur===e.i){const pv=o.sets.at(-1); o.cur=pv&&pv.i===best&&ev.b-pv.b<OPEN_GAP?best:null}}
       }
       o.recent=o.recent.filter(e=>!gone.includes(e)&&o.sets.includes(e.st));
-      if(o.cand&&o.cand.i!==best&&T[o.cand.i]<T[best]&&inside(o.cand,ev.a,ev.b)) o.cand=o.cand.prev||null; // it was part of this rep: restore what it displaced
+      for(const k in o.cands){const c=o.cands[k]; if(+k!==best&&T[k]<T[best]){c.evs=c.evs.filter(e=>!inside(e,ev.a,ev.b)); c.n=c.evs.length; if(!c.n) delete o.cands[k]}} // they were part of this rep
       commit(o,ev,out); for(let j=0;j<T.length;j++) if(T[j]<=T[best]*1.3) out.reset.add(j);
     }
   }
@@ -1153,22 +1164,24 @@ function openStep(o,t,res){
   for(const h of [...o.held]){h.by.forEach((j,k)=>{if(res[j].prog>h.p[k]+0.02){h.p[k]=res[j].prog;h.pt=t}});
     if(h.by.every(j=>res[j].prog<0.1||t-h.b>T[j]*1.5)||t-h.pt>Math.max(...h.by.map(j=>T[j]))*0.3){o.held.splice(o.held.indexOf(h),1); commit(o,h,out)}}
   if(o.cur!=null&&t-o.lastRep>OPEN_GAP){o.cur=null; out.ev.push({k:'close'})}
-  if(o.cand&&t-o.cand.b>T[o.cand.i]*2.5+2000) o.cand=null;
+  for(const k in o.cands) if(t-o.cands[k].b>T[k]*2.5+2000) delete o.cands[k];
   out.idle=o.sets.length>0&&t-o.lastAny>OPEN_IDLE;
   return out;
 }
-// per movement: combine its sides; a rep counts only if its worst frame also fits
-function openRes(rs,thr){const d=rs.filter(r=>r.done&&r.mx<thr*WORST).sort((a,b)=>a.sc-b.sc)[0], sc=Math.min(...rs.map(r=>r.sc));
+// per movement: combine its sides (the best side's rep wins)
+function openRes(rs,thr){const d=rs.filter(r=>r.done).sort((a,b)=>a.sc-b.sc)[0], sc=Math.min(...rs.map(r=>r.sc));
   return {prog:Math.max(...rs.map(r=>r.progX)),done:!!d,st:d?d.st:0,ratio:(d?d.sc:sc)/thr}}
 function commit(o,ev,out){
   o.lastAny=ev.b;
-  if(ev.i===o.cur){const st=o.sets.at(-1); st.r++; st.b=ev.b; o.lastRep=ev.b; o.recent.push({...ev,st,pc:o.cand}); o.cand=null; out.ev.push({k:'rep',i:ev.i,n:st.r})}
-  else if(o.cand&&o.cand.i===ev.i&&(o.cand.n+1)>=OPEN_LOCK){
-    o.sets.push({i:ev.i,r:o.cand.n+1,a:o.cand.a,b:ev.b}); o.cur=ev.i; o.lastRep=ev.b;
-    o.recent=[...o.recent,...[...o.cand.evs,ev].map(e=>({...e,st:o.sets.at(-1)}))]; o.cand=null; out.ev.push({k:'lock',i:ev.i,n:o.sets.at(-1).r});
-  }
-  else if(o.cand&&o.cand.i===ev.i){o.cand.n++; o.cand.b=ev.b; o.cand.evs.push(ev); out.ev.push({k:'cand',i:ev.i})}
-  else {o.cand={i:ev.i,a:ev.a,b:ev.b,n:1,evs:[ev],prev:o.cand&&{...o.cand,prev:null}}; out.ev.push({k:'cand',i:ev.i})}
+  // a rep of the current movement clears pending candidates (a stray rep of something else does nothing)
+  if(ev.i===o.cur){const st=o.sets.at(-1); st.r++; st.b=ev.b; o.lastRep=ev.b; o.recent.push({...ev,st,pc:o.cands}); const T=o.T; o.cands=Object.fromEntries(Object.entries(o.cands).filter(([k])=>T[k]>T[ev.i]*1.3)); /* keep longer ones: this rep may be part of one */ out.ev.push({k:'rep',i:ev.i,n:st.r}); return}
+  // one candidate per movement, so a look-alike (the squat at the end of a burpee) can't push out a half-confirmed one
+  const c=o.cands[ev.i]??={b:-1e9,evs:[]}; c.evs.push(ev); c.b=ev.b; c.n=c.evs.length;
+  if(c.n>=OPEN_LOCK){
+    const evs=c.evs; o.sets.push({i:ev.i,r:evs.length,a:evs[0].a,b:ev.b}); o.cur=ev.i; o.lastRep=ev.b;
+    const snap={...o.cands}; delete snap[ev.i];
+    o.recent=[...o.recent,...evs.map(e=>({...e,st:o.sets.at(-1),pc:snap}))]; o.cands={}; out.ev.push({k:'lock',i:ev.i,n:evs.length});
+  } else out.ev.push({k:'cand',i:ev.i});
   if(o.recent.length>12) o.recent=o.recent.slice(-12);
 }
 
@@ -1182,13 +1195,15 @@ function beginOpen(cd){
   setRing(0); drawCount(); $('cntBox').style.visibility='hidden'; $('runMinus').hidden=$('runPlus').hidden=false; $('runNext').hidden=true;
   $('runName').textContent='Open session'; $('runSet').textContent=`${list.length} movement${list.length===1?'':'s'}`; $('openLog').textContent='';
   msg('Do any movement you’ve taught. Two reps start a set'); say('Open session. Do any movement you have taught');
-  countdown(cd,()=>{if(!cs)return; $('cntBox').style.visibility=''; cs.phase='run'; op.o=openInit(list.map(m=>m.T),performance.now()); op.off=Date.now()-performance.now(); msg('')});
+  countdown(cd,()=>{if(!cs)return; $('cntBox').style.visibility=''; cs.phase='run'; op.o=openInit(list.map(m=>m.T),performance.now()); op.off=Date.now()-performance.now(); op.t0=performance.now(); op.rec=[]; op.evlog=[]; msg('')});
 }
 function openFrame(s){
   if(!op?.o||!cs||cs.phase!=='run') return;
   if(!s){msg('Can’t see you. Step into frame');return}
   const res=op.tr.map(x=>openRes(x.sides.map(tr=>stepSide(tr,s,x.thr,x.m.T)),x.thr));
   const o=op.o, out=openStep(o,s.t,res); out.reset.forEach(i=>resetTr(op.tr[i]));
+  if(op.rec.length<30*60*15) op.rec.push([Math.round(s.t-op.t0),...s.v.map(x=>Math.round(x*1000)/1000)]);
+  for(const e of out.ev) op.evlog.push([Math.round(s.t-op.t0),e.k,e.i??null,e.n??null]);
   for(const e of out.ev){const m=e.i!=null?op.tr[e.i].m:null;
     if(e.k==='rep'||e.k==='lock'){cs.m=m; cs.reps=e.n; cs.lastRep=s.t; $('runName').textContent=m.name; $('runSet').textContent=`Set ${o.sets.length}`; msg(''); repDone(e.k==='lock'?`${m.name}, ${e.n}`:null)}
     else if(e.k==='retract'){cs.reps=o.cur!=null?o.sets.at(-1).r:0; drawCount()}
@@ -1199,7 +1214,7 @@ function openFrame(s){
   const prog=o.cur!=null?res[o.cur].prog:Math.max(0,...res.map(r=>r.prog)); cs.prog+=(prog-cs.prog)*0.45;
   if(s.t-cs.lastRep>250) setRing(cs.prog);
   if(op.dbg&&!(op.f++%6)) $('opDbg').textContent=op.tr.map((x,i)=>`${x.m.name.slice(0,14).padEnd(14)} ${res[i].ratio.toFixed(2).padStart(5)} ${'▮'.repeat(Math.round(res[i].prog*10)).padEnd(10,'·')}`).join('\n')
-    +`\nheld ${o.held.length} · cand ${o.cand?op.tr[o.cand.i].m.name+' ×'+o.cand.n:'-'}`;
+    +`\nheld ${o.held.length} · cand ${Object.entries(o.cands).map(([k,c])=>op.tr[k].m.name+' ×'+c.n).join(', ')||'-'}`;
   if(out.idle) finishRun(true);
 }
 $('runTop').onclick=()=>{if(!run?.open||!op)return; op.dbg=!op.dbg; $('opDbg').hidden=!op.dbg; $('opDbg').textContent=''};
@@ -1285,6 +1300,9 @@ function finishRun(early){
   let pb=null;
   if(r.max){const m=mvs.find(x=>x.id===r.plan[0].mv), n=r.sets[0].r; if(m&&n>(m.best||0)){pb={old:m.best||0,n};m.best=n;save('rr3_mv',mvs)}}
   const s={id:Date.now(),n:r.title,wid:r.wid,t0:r.t0,t1:Date.now(),sets:r.sets,...(r.open?{open:true}:{})}; ses.unshift(s); saveSes();
+  if(r.open&&op?.rec) dbgRec[s.id]={app:$('ver').textContent,at:new Date(s.t0).toISOString(),ua:navigator.userAgent,
+    mvs:op.tr.map(x=>({id:x.m.id,name:x.m.name,ex:x.m.ex,T:x.m.T,thr:x.thr,oneSided:!!x.m.oneSided,sides:x.m.sides.map(sd=>({tpl:sd.tpl,w:sd.w,s:sd.s}))})),
+    cols:'t_ms,features[20]',frames:op.rec,ev:op.evlog,sets:s.sets.map(x=>({n:x.n,r:x.r,a:x.a-s.t0,b:x.b-s.t0}))};
   if(r.wid){const w=wos.find(x=>x.id===r.wid); if(w){w.last=s.t1;save('rr3_wo',wos)}}
   s.pb=pb?pb.n:undefined; if(pb) saveSes();
   say(pb&&pb.old?`${pb.n}. New personal best`:early?'Session ended':r.plan.length>1?'Workout complete. Well done':`${sesReps(s)} reps`);
@@ -1334,7 +1352,7 @@ function startFig(c,m){
 // ---------- session summary / detail ----------
 const fmtDay=t=>new Date(t).toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'});
 const fmtTime=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-let sumId=null, sumFresh=false;
+let sumId=null, sumFresh=false; const dbgRec={}; // open-session recordings, kept in memory until reload
 function openSession(id,fresh){sumId=id;sumFresh=!!fresh;go('sum')}
 function renderSum(){
   if(sumId==null) return;
@@ -1347,11 +1365,13 @@ function renderSum(){
     <div class="card"><div class="lbl" style="margin-bottom:4px">Sets${s.old?'':s.open?' · fix a miscount or a wrong movement here':' · fix a miscount here'}</div><ul class="sets">${s.sets.map((x,i)=>`<li><span>${s.open?`<select data-mi="${i}" aria-label="Movement for this set">${(mvs.some(m=>m.id===x.mv)?'':`<option>${esc(x.n)}</option>`)+mvs.map(m=>`<option value="${+m.id}"${m.id===x.mv?' selected':''}>${esc(m.name)}</option>`).join('')}</select>`:`<b>${esc(x.n)}</b>`}<small>${esc(exLabel(x.e))}${x.tgt?` · target ${+x.tgt}`:''}</small></span>
       ${s.old?`<span class="ed"><span>${+x.r}</span></span>`:`<span class="ed"><button class="txt" data-d="-1" data-i="${i}" aria-label="One rep less">−</button><span>${+x.r}</span><button class="txt" data-d="1" data-i="${i}" aria-label="One rep more">+</button></span>`}</li>`).join('')}</ul></div>
     ${canFit?'<button class="sec" id="sumFit" style="width:100%">Export .fit (Strava, COROS)</button><p class="hint" id="fitMsg" style="text-align:center"></p>':'<p class="hint">Sessions from before fw 0.16 have no set timing, so they can’t be exported.</p>'}
+    ${dbgRec[s.id]?'<button class="sec" id="sumDbg" style="width:100%;margin-top:8px">Send debug data</button><p class="hint" style="text-align:center">Movement data only (no video). Lets the counting be replayed and tuned. Available until you reload.</p>':''}
     <button class="txt" id="sumDel" style="width:100%;margin-top:8px">Delete session</button>`;
   dotText($('sumCv'),total,{h:84,on:'#0B0B0C',off:'#E6E8EC'});
   requestAnimationFrame(()=>drawHeat($('sumHm'),loadOf([s])));
   $('sumBack').onclick=()=>go(sumFresh?'train':'hist'); if($('sumDone')) $('sumDone').onclick=()=>go('train');
   if($('sumFit')) $('sumFit').onclick=()=>exportFit(s,$('sumFit'));
+  if($('sumDbg')) $('sumDbg').onclick=()=>shareFile(new File([JSON.stringify(dbgRec[s.id])],`rr-debug-${s.id}.json`,{type:'application/json'}),$('sumDbg'));
   $('sumBody').querySelector('.sets').onclick=ev=>{const b=ev.target.closest('button[data-d]'); if(!b)return; const x=s.sets[+b.dataset.i];
     x.r=Math.max(0,(+x.r||0)+ +b.dataset.d); saveSes(); renderSum()};
   $('sumBody').querySelector('.sets').onchange=ev=>{const el=ev.target.closest('select[data-mi]'); if(!el)return; const x=s.sets[+el.dataset.mi], m=mvs.find(q=>q.id===+el.value); if(!m)return;
